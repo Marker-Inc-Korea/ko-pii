@@ -83,6 +83,7 @@ conditions, not the current release or a customer's environment.
 | Vault, keys and authorization boundary | [Vault security](docs/VAULT_SECURITY.md) |
 | Custom rules and traces | [Extensions](docs/SCOPED_RULES_AND_TRACE.md) |
 | Domain evaluation and regression comparison | [Evaluation](docs/DOMAIN_EVALUATION.md) |
+| Optional local contextual detection (experimental) | [Model integrations and evaluation](docs/CONTEXTUAL_DETECTION.md) |
 | API, CLI and storage compatibility | [Compatibility policy](docs/COMPATIBILITY.md) |
 | Development and release checks | [Contributing](CONTRIBUTING.md) |
 | Private vulnerability reports | [Security policy](SECURITY.md) |

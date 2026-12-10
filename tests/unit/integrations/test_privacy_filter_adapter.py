@@ -28,7 +28,7 @@ class TestSoftImport:
         # transformers import 강제 실패
         import sys
         monkeypatch.setitem(sys.modules, "transformers", None)
-        with pytest.raises((ImportError, Exception)):
+        with pytest.raises(ImportError, match="ko-pii"):
             list(adapter.detect("test"))
 
 
@@ -105,3 +105,56 @@ class TestBioToSpans:
         id2label = {0: "B-DATE_TIME", 1: "I-DATE_TIME"}
         spans = list(adapter._bio_to_spans(text, offsets, preds, scores, id2label))
         assert spans == []
+
+    def test_official_checkpoint_labels_and_entity_boundaries(self):
+        from ko_pii.integrations.openai_privacy_filter import OpenAIPrivacyFilterAdapter
+
+        adapter = OpenAIPrivacyFilterAdapter()
+        text = "홍길동 김씨 박씨 0051"
+        # Native IDs in the official checkpoint's config.json. S ends
+        # immediately, even when followed by another S of the same category.
+        offsets = [[0, 0], [0, 1], [1, 2], [2, 3], [4, 6], [7, 9], [10, 14]]
+        preds = [20, 17, 18, 19, 20, 20, 4]
+        labels = {4: "S-account_number", 17: "B-private_person", 18: "I-private_person",
+                  19: "E-private_person", 20: "S-private_person"}
+        spans = list(adapter._bio_to_spans(text, offsets, preds, [0.9] * len(preds), labels))
+        assert [(span.label, span.text, span.start, span.end) for span in spans] == [
+            ("PERSON", "홍길동", 0, 3), ("PERSON", "김씨", 4, 6), ("PERSON", "박씨", 7, 9),
+        ]
+
+    @pytest.mark.parametrize(("native", "label"), [
+        ("private_address", "ADDRESS"), ("private_phone", "PHONE"),
+        ("private_email", "EMAIL"), ("private_url", "URL"),
+        ("private_date", None), ("secret", None),
+    ])
+    def test_native_categories_do_not_guess_unsupported_types(self, native, label):
+        from ko_pii.integrations.openai_privacy_filter import OpenAIPrivacyFilterAdapter
+
+        adapter = OpenAIPrivacyFilterAdapter()
+        spans = list(adapter._bio_to_spans("sample", [[0, 6]], [1], [0.9], {1: f"S-{native}"}))
+        assert [span.label for span in spans] == ([label] if label else [])
+
+    def test_custom_empty_map_disables_mapping(self):
+        from ko_pii.integrations.openai_privacy_filter import OpenAIPrivacyFilterAdapter
+
+        adapter = OpenAIPrivacyFilterAdapter(label_map={})
+        assert list(adapter._bio_to_spans("sample", [[0, 6]], [1], [0.9], {1: "S-private_person"})) == []
+
+
+def test_rejects_truncation_before_model_forward(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from ko_pii.integrations.openai_privacy_filter import OpenAIPrivacyFilterAdapter
+
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace())
+    adapter = OpenAIPrivacyFilterAdapter(max_length=3)
+    adapter._model = Mock(config=SimpleNamespace(max_position_embeddings=2))
+    adapter._tokenizer = Mock(return_value={
+        "offset_mapping": [SimpleNamespace(tolist=lambda: [[0, 1], [1, 2], [2, 3]])],
+    })
+    with pytest.raises(ValueError, match="exceeds the token limit"):
+        list(adapter.detect("abc"))
+    assert adapter._tokenizer.call_args.kwargs["max_length"] == 3
+    adapter._model.assert_not_called()

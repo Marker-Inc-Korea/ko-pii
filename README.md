@@ -80,6 +80,7 @@ ko-pii examples/request.json --format json --policy examples/policy.json --outpu
 | 파일 형식·추출 한계 | [파일 처리](docs/FILE_PROCESSING.md) |
 | Vault·키·권한 경계 | [Vault 보안](docs/VAULT_SECURITY.md) |
 | 사용자 규칙·추적 | [확장과 설명](docs/SCOPED_RULES_AND_TRACE.md) |
+| 선택적 문맥 탐지 (실험) | [로컬 모델 연동과 비교](docs/CONTEXTUAL_DETECTION.md) |
 | 도메인 검증·회귀 비교 | [평가](docs/DOMAIN_EVALUATION.md) |
 | API·CLI·저장 형식 호환성 | [호환성 정책](docs/COMPATIBILITY.md) |
 | 개발·배포 검사 | [기여 안내](CONTRIBUTING.md) |

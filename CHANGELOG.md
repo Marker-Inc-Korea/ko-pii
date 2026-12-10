@@ -5,6 +5,22 @@
 
 ## [Unreleased]
 
+## [1.28.0] - 2026-12-10
+
+### Added
+
+- Python 3.11 이상에서 선택적으로 사용할 수 있는 Veil INT8 이름·주소 탐지기를 추가했습니다.
+  로컬 모델 파일의 체크섬과 원문 오프셋을 확인하며, 모델을 자동 다운로드하거나 실행 코드를
+  읽지 않습니다. 기본 설치와 룰 탐지는 그대로입니다.
+- 이름·주소 후보를 찾아 기존 정책으로 처리하는 로컬 GLiNER2 실험 어댑터와
+  [룰 단독 비교 도구](docs/CONTEXTUAL_DETECTION.md)를 추가했습니다. 비교 보고서는 검출 점수와
+  별도로 최종 치환 범위, 정답 범위 밖 치환, 다른 라벨의 미치환 변화도 집계합니다.
+
+### Fixed
+
+- OpenAI Privacy Filter 공식 라벨과 BIOES 경계를 인식하고, 토큰 한도 초과 입력을
+  조용히 잘라내지 않고 거부합니다.
+
 ## [1.27.0] - 2026-11-18
 
 ### Fixed
@@ -1294,7 +1310,8 @@ Phase 9 — 실데이터 평가 + 룰 정제.
 
 전체 Phase 1~11 개발 히스토리는 git log 및 `docs/` 참조.
 
-[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.21.0...HEAD
+[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.28.0...HEAD
+[1.28.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.27.0...v1.28.0
 [1.21.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.20.1...v1.21.0
 [1.13.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.12.0...v1.12.1
