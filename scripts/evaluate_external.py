@@ -11,8 +11,9 @@ import urllib.request
 from pathlib import Path
 
 from ko_pii import ProcessingMode
-from ko_pii.eval.domain import evaluate
+from ko_pii.eval.domain import MAX_REPORT_BYTES, _read_json_file, compare_reports, evaluate
 from ko_pii.eval.external import K_PII_LABELS, load_k_pii_bench
+from ko_pii.structured import StructuredLimits, loads_json
 
 ROOT = Path(__file__).resolve().parents[1]
 PROTOCOL = ROOT / "research/external-protocol.json"
@@ -47,14 +48,36 @@ def select_rows(path: Path, count: int, *, offset: int = 0) -> tuple[list[dict],
     return [row for _, _, row in selected[offset:]], len(seen)
 
 
-def main() -> None:
+def compare_baseline(report: dict, path: Path) -> dict:
+    baseline = loads_json(
+        _read_json_file(path, MAX_REPORT_BYTES),
+        limits=StructuredLimits(max_chars=MAX_REPORT_BYTES, max_nodes=MAX_REPORT_BYTES),
+    )
+    if (not isinstance(baseline, dict)
+            or baseline.get("protocol_sha256") != report["protocol_sha256"]
+            or not isinstance(baseline.get("external_sample"), dict)
+            or baseline["external_sample"].get("rank_range") != report["external_sample"]["rank_range"]
+            or baseline.get("adapter") != report["adapter"]):
+        raise ValueError("baseline requires the same source protocol, rank slice and label mapping")
+    comparison = compare_reports(report, baseline)
+    if "output" not in comparison:
+        raise ValueError("baseline requires final output evaluation")
+    return comparison
+
+
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--download", action="store_true", help="explicit network opt-in")
     parser.add_argument("--rank-start", type=int, default=0,
                         help="zero-based start in the fixed hash ordering; not a blind-evaluation claim")
+    parser.add_argument("--baseline", type=Path, help="previous full report for the same rank slice")
+    parser.add_argument("--fail-on-new-retained", action="store_true",
+                        help="exit 1 if a previously fully replaced span is no longer fully replaced")
     args = parser.parse_args()
+    if args.fail_on_new_retained and args.baseline is None:
+        parser.error("--fail-on-new-retained requires --baseline")
     if args.output.exists():
         parser.error("output already exists; preserve previous measurements")
     protocol = json.loads(PROTOCOL.read_text(encoding="utf-8"))
@@ -104,13 +127,21 @@ def main() -> None:
     report["runner_sha256"] = sha256(Path(__file__))
     report["python"] = platform.python_version()
     report["adapter"] = adapter
+    delta = None
+    if args.baseline:
+        report["comparison"] = compare_baseline(report, args.baseline)
+        delta = report["comparison"]["output"]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(report, stream, ensure_ascii=False, indent=2)
         stream.write("\n")
-    print(json.dumps({"documents": report["document_count"], "micro": report["micro"],
-                      "not_fully_replaced": report["output_evaluation"]["not_fully_replaced"]}))
+    summary = {"documents": report["document_count"], "micro": report["micro"],
+               "not_fully_replaced": report["output_evaluation"]["not_fully_replaced"]}
+    if delta is not None:
+        summary.update({key: delta[key] for key in ("new_not_fully_replaced", "resolved_not_fully_replaced")})
+    print(json.dumps(summary))
+    return int(bool(args.fail_on_new_retained and delta and delta["new_not_fully_replaced"]))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

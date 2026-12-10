@@ -6,7 +6,7 @@ from typing import Iterable, Optional
 
 from ko_pii.core.types import DetectionResult
 from ko_pii.core.trace import OverlapTrace
-from ko_pii.labels import validate_label_filter
+from ko_pii.labels import ALL_LABELS, validate_label_filter
 from ko_pii.core.overlap import resolve_overlaps as _resolve_overlaps
 from ko_pii.core.unicode_norm import (
     needs_normalization,
@@ -44,39 +44,27 @@ from ko_pii.patterns import (
     vehicle,
 )
 
-DETECTORS = (
-    rrn.detect,
-    frn.detect,
-    business_reg.detect,
-    corp_reg.detect,
-    driver_license.detect,
-    passport.detect,
-    card.detect,
-    medical_insurance.detect,
-    prescription.detect,
-    pnu.detect,
-    fax.detect,
-    phone.detect,
-    email.detect,
-    postal_code.detect,
-    ip.detect,
-    vehicle.detect,
-    url.detect,
-    address.detect,
-    nationality.detect,
-    account.detect,
-    person.detect,
-    # 식의약·법조 도메인
-    edi_drug.detect,
-    court_case.detect,
-    # 인적 속성 (준식별자) — 학력·전공·직책·측정치 + 생년월일
-    birth.detect,
-    personal_attr.detect,
-    # Domain-specific
-    _dom_gov.detect,
-    _dom_petition.detect,
-    _dom_hr.detect,
+_DETECTOR_MODULES = (
+    rrn, frn, business_reg, corp_reg, driver_license, passport, card,
+    medical_insurance, prescription, pnu, fax, phone, email, postal_code,
+    ip, vehicle, url, address, nationality, account, person, edi_drug,
+    court_case, birth, personal_attr, _dom_gov, _dom_petition, _dom_hr,
 )
+DETECTORS = tuple(module.detect for module in _DETECTOR_MODULES)
+_DETECTOR_LABELS = {
+    module.detect: (
+        frozenset({"EDUCATION", "MAJOR", "POSITION", "AGE", "HEIGHT", "WEIGHT"})
+        if module is personal_attr else frozenset({module.LABEL})
+    )
+    for module in _DETECTOR_MODULES
+}
+# These detectors cannot emit a candidate without a digit in the input view.
+# Leave mixed recognizers (e.g. IPv6, PERSON, and loose ADDRESS) unfiltered.
+_REQUIRE_DECIMAL = frozenset(module.detect for module in (
+    rrn, frn, business_reg, corp_reg, driver_license, passport, card,
+    medical_insurance, pnu, fax, phone, postal_code, vehicle, account, birth,
+))
+_DECIMAL = re.compile(r"\d")
 
 # 영숫자 런(ASCII + 전각). 원본 재검사 필요 여부 판정용 — invisible 제거가 이 '런의 모양'
 # (길이 시퀀스)을 바꿨다면 두 PII 가 경계 융합/분리됐다는 뜻이라 원본도 봐야 한다.
@@ -93,11 +81,19 @@ def _run_detectors(
     text: str,
     person_exclusions: frozenset[str],
     *,
+    active_labels: frozenset[str] | None = None,
     include_person: bool = True,
     include_email: bool = True,
 ) -> list[DetectionResult]:
     raw: list[DetectionResult] = []
+    has_digit = _DECIMAL.search(text) is not None
     for fn in DETECTORS:
+        if not has_digit and fn in _REQUIRE_DECIMAL:
+            continue
+        if active_labels is not None:
+            labels = _DETECTOR_LABELS.get(fn)
+            if labels is not None and labels.isdisjoint(active_labels):
+                continue
         if fn is person.detect:
             if include_person:
                 raw.extend(person.detect(text, exclusions=person_exclusions))
@@ -158,6 +154,11 @@ def _detect_candidates(
     inc = validate_label_filter(include, name="include")
     exc = validate_label_filter(exclude, name="exclude")
     normalized_exclusions = person.normalize_exclusions(person_exclusions)
+    active_labels = frozenset(inc if inc is not None else ALL_LABELS).difference(exc or ()) if (
+        inc is not None or exc
+    ) else None
+    if active_labels is not None and not active_labels:
+        return []
     source = text
     offset_map: Optional[list[int]] = None
     if normalize and needs_normalization(text):
@@ -165,8 +166,11 @@ def _detect_candidates(
         if norm != text:
             text, offset_map = norm, omap
 
-    separate_email = normalize and bool(_EMAIL_LINE_CONTROLS.search(source))
-    raw = _run_detectors(text, normalized_exclusions, include_email=not separate_email)
+    line_controls = normalize and bool(_EMAIL_LINE_CONTROLS.search(source))
+    separate_email = line_controls and (active_labels is None or "EMAIL" in active_labels)
+    separate_person = line_controls and (active_labels is None or "PERSON" in active_labels)
+    raw = _run_detectors(text, normalized_exclusions, active_labels=active_labels,
+                         include_email=not separate_email)
 
     if offset_map is not None:
         # 정규화가 텍스트를 바꿨다(전각 폴딩/보이지 않는 문자 제거 등).
@@ -186,28 +190,28 @@ def _detect_candidates(
                 _run_detectors(
                     source,
                     normalized_exclusions,
+                    active_labels=active_labels,
                     include_person=False,
                     include_email=not separate_email,
                 )
             )
 
+    if separate_email or separate_person:
+        line_text, line_offsets = normalize_unicode(_EMAIL_LINE_CONTROLS.sub("\n", source))
     if separate_email:
         # Keep email line boundaries without weakening numeric control-injection
         # detection. Replacement is one-to-one, so offsets still refer to source.
-        email_text, email_offsets = normalize_unicode(_EMAIL_LINE_CONTROLS.sub("\n", source))
-        email_results = list(email.detect(email_text))
-        email_results = remap_to_source(email_results, email_offsets, source)
+        email_results = list(email.detect(line_text))
+        email_results = remap_to_source(email_results, line_offsets, source)
         raw.extend(email_results)
         raw.extend(email.detect(source))
 
-    if (normalize and _EMAIL_LINE_CONTROLS.search(source)
-            and (inc is None or "PERSON" in inc) and "PERSON" not in (exc or ())):
+    if separate_person:
         # Numeric anti-evasion removes these controls and can fuse a name with
         # the next field label. Add a line-aware PERSON view without dropping
         # existing protection for controls inserted inside names or identifiers.
-        person_text, person_offsets = normalize_unicode(_EMAIL_LINE_CONTROLS.sub("\n", source))
-        person_results = list(person.detect(person_text, exclusions=normalized_exclusions))
-        raw.extend(remap_to_source(person_results, person_offsets, source))
+        person_results = list(person.detect(line_text, exclusions=normalized_exclusions))
+        raw.extend(remap_to_source(person_results, line_offsets, source))
 
     if offset_map is not None and (inc is None or "PASSPORT" in inc) and "PASSPORT" not in (exc or ()):
         # Numeric anti-evasion folds can erase valid passport letters (S/O/G).

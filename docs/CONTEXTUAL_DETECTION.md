@@ -26,6 +26,29 @@ download models or fall back to an external service. The
 [Veil checkpoint](https://huggingface.co/1T/veil-pii-ko-lite) is distributed
 separately under Apache-2.0 per its model card; the ko-pii wheel bundles no weights.
 
+You can also use the CLI without writing Python:
+
+```bash
+ko-pii input.txt --veil-model ./veil-model --strategy redact -o masked.txt
+ko-pii documents/ --batch --recursive --veil-model ./veil-model --strategy redact --output-dir masked/
+```
+
+Use `-` instead of the single input file to read stdin. Structured JSON/JSONL
+modes, policy files, and conflicting model flags are not supported. Batch mode
+loads the model once with `--workers 1` (the default) and keeps token state
+separate for each file. There is no output if model setup fails. Files with
+more than 32,768 extracted characters or failed inference are reported without
+writing their results, while other files can complete. A nonzero exit code means
+the batch is incomplete. Add `--json-summary` to confirm the backend, labels, and
+per-file status on stderr. For MCP opt-in use the [redaction profile](integration_mcp.md).
+
+`--veil-threads N` is accepted by the CLI and the redaction-only
+MCP profile. It defaults to 4. On the test host, 8 threads reduced median
+latency for 48 short synthetic documents from 67 to 45 ms with the same spans
+and redacted output, but used about 32% more CPU time per document. Benchmark
+on your own CPU before changing it on a shared machine. For repeated calls,
+reuse the loaded adapter instead of starting a fresh CLI process for each file.
+
 ```python
 from ko_pii import Anonymizer, ProcessingMode
 from ko_pii.integrations.veil_context import VeilContextAdapter

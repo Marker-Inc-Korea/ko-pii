@@ -151,6 +151,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Combine ko-pii with OpenAI Privacy Filter (ML, requires [ml] extras).",
     )
     p.add_argument(
+        "--veil-model", metavar="DIRECTORY",
+        help="Use a verified local Veil INT8 model for PERSON and ADDRESS in text or single-worker batch mode.",
+    )
+    p.add_argument("--veil-threads", type=int, metavar="N",
+                   help="Veil CPU threads, 1-32 (default with --veil-model: 4).")
+    p.add_argument(
         "--privacy-filter-device",
         default=None,
         help="Device for Privacy Filter (cpu/cuda/mps). Default: cpu.",
@@ -438,23 +444,25 @@ def _run_batch(args: argparse.Namespace) -> int:
         extraction_timeout=args.extraction_timeout,
         allow_empty=args.allow_empty,
         protected_paths=([args.person_exclusions_file] if args.person_exclusions_file else []),
+        veil_model=args.veil_model,
+        veil_threads=args.veil_threads or 4,
     )
     if args.json_summary:
         import dataclasses
-        _write_json_summary(
-            args,
-            {
-                "total": summary.total_files,
-                "succeeded": summary.succeeded,
-                "failed": summary.failed,
-                "detections": summary.total_detections,
-                "blocked": summary.total_blocked,
-                "review": summary.total_review,
-                "elapsed_s": summary.elapsed_s,
-                "results": [dataclasses.asdict(r) for r in summary.results],
-                "skipped": summary.skipped,
-            },
-        )
+        payload: dict[str, object] = {
+            "total": summary.total_files,
+            "succeeded": summary.succeeded,
+            "failed": summary.failed,
+            "detections": summary.total_detections,
+            "blocked": summary.total_blocked,
+            "review": summary.total_review,
+            "elapsed_s": summary.elapsed_s,
+            "results": [dataclasses.asdict(r) for r in summary.results],
+            "skipped": summary.skipped,
+        }
+        if summary.context_detector is not None:
+            payload["context_detector"] = summary.context_detector
+        _write_json_summary(args, payload)
     else:
         sys.stderr.write(
             f"\n[배치 완료] 총 {summary.total_files}개 / 성공 {summary.succeeded} / "
@@ -462,6 +470,11 @@ def _run_batch(args: argparse.Namespace) -> int:
             f"차단 {summary.total_blocked} / 검토 {summary.total_review} / "
             f"{summary.elapsed_s:.2f}초\n"
         )
+        if summary.failed:
+            from collections import Counter
+
+            codes = Counter(r.error_code for r in summary.results if r.error_code)
+            print(", ".join(f"{code}: {count}" for code, count in sorted(codes.items())), file=sys.stderr)
     return 0 if summary.failed == 0 else 1
 
 
@@ -473,7 +486,7 @@ def _run_single(
 ) -> int:
     args._stage = "processing"
     try:
-        secondary = None
+        secondary = args._veil_detector
         if args.with_privacy_filter:
             from ko_pii.integrations import get_privacy_filter_adapter
             secondary = get_privacy_filter_adapter(device=args.privacy_filter_device)
@@ -485,7 +498,8 @@ def _run_single(
             include=_split_csv(args.include),
             exclude=_split_csv(args.exclude),
             secondary_detector=secondary,
-            merge_mode=args.merge_mode,
+            merge_mode="role_split" if args._veil_detector is not None else args.merge_mode,
+            role_split_labels=args._veil_detector.labels if args._veil_detector is not None else None,
             person_exclusions=_load_person_exclusions(args.person_exclusions_file),
             strategies=args._strategies,
             trace_limit=args.trace_limit,
@@ -503,6 +517,13 @@ def _run_single(
             output_text = result.text
             active_vault = result.vault
             summary = dict(result.summary)
+            if args._veil_detector is not None:
+                summary["context_detector"] = {
+                    "name": args._veil_detector.name,
+                    "labels": sorted(args._veil_detector.labels),
+                    "model_revision": args._veil_detector.model_revision,
+                    "threads": args._veil_detector.threads,
+                }
             detection_count = len(result.detections)
             if args.explain:
                 explanation = explain(result, include_trace=bool(args.trace_limit))
@@ -595,6 +616,8 @@ def _report_failure(args: argparse.Namespace, exc: Exception, *, code: str | Non
     stage = getattr(args, "_stage", "configuration")
     error = code or (exc.code if isinstance(exc, BoundedReadError) else f"{stage}_failed")
     message = str(exc) if isinstance(exc, BoundedReadError) else f"{stage} could not be completed"
+    if error == "veil_setup_failed":
+        message = "Check ko-pii[veil] and provide all three pinned files in --veil-model."
     payload: dict[str, object] = {
         "status": "failed", "error": error, "stage": stage, "message": message,
         "vault_saved": getattr(args, "_vault_saved", False),
@@ -621,6 +644,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.input is None:
         parser.error("input is required (or use --labels to list categories)")
 
+    if args.veil_threads is not None and (not args.veil_model or not 1 <= args.veil_threads <= 32):
+        parser.error("--veil-threads requires --veil-model and an integer between 1 and 32")
+    if args.veil_model is not None:
+        if not args.veil_model or args.format != "text" or args.policy is not None:
+            parser.error("--veil-model requires a local directory and text mode without --policy")
+        if args.batch and args.workers != 1:
+            parser.error("--veil-model requires --workers 1 in batch mode")
+        if args.with_privacy_filter or args.privacy_filter_device is not None or args.merge_mode is not None:
+            parser.error("--veil-model uses its own merge policy and cannot be combined with other model flags")
+
+    args._veil_detector = None
     args._profile = None
     if args.policy is not None:
         if args.batch or args.policy == "-":
@@ -672,6 +706,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         args._stage = "batch"
         try:
             return _run_batch(args)
+        except BoundedReadError as exc:
+            return _report_failure(args, exc)
         except (OSError, ValueError) as exc:
             return _report_failure(args, exc, code="batch_configuration")
 
@@ -708,6 +744,20 @@ def main(argv: Optional[list[str]] = None) -> int:
         else:
             text = _read_structured_input(args.input, args._read_policy)
             args._coverage = None
+        if args.veil_model is not None:
+            from ko_pii.integrations.veil_context import VeilContextAdapter
+
+            args._stage = "model_setup"
+            try:
+                model = VeilContextAdapter(args.veil_model, threads=args.veil_threads or 4)
+                if len(text) > model.max_text_chars:
+                    raise BoundedReadError("veil_input_too_large", "Veil supports up to 32,768 characters")
+                model.prepare()
+                args._veil_detector = model
+            except BoundedReadError:
+                raise
+            except Exception as exc:
+                return _report_failure(args, exc, code="veil_setup_failed")
         args._stage = "vault_load"
         try:
             vault = _load_vault(args)

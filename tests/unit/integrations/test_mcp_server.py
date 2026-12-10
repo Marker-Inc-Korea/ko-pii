@@ -19,7 +19,7 @@ class TestSoftImport:
     def test_main_without_mcp_returns_error(self, monkeypatch, capsys):
         from ko_pii.integrations import mcp_server as module
         monkeypatch.setattr(module, "_HAS_MCP", False)
-        assert module.main() == 1
+        assert module.main([]) == 1
         captured = capsys.readouterr()
         assert "pip install ko-pii[mcp]" in captured.err
         assert captured.out == ""
@@ -46,7 +46,7 @@ def test_sdk_warning_retains_diagnostic_without_raw_tool_name():
 
 
 @asynccontextmanager
-async def connected_session(stderr):
+async def connected_session(stderr, args=()):
     import mcp
     from mcp.client.stdio import stdio_client
     import ko_pii
@@ -54,7 +54,7 @@ async def connected_session(stderr):
     # Use exactly the package under test, including in editable/source runs.
     env = dict(os.environ, PYTHONPATH=str(Path(ko_pii.__file__).resolve().parent.parent))
     parameters = mcp.StdioServerParameters(
-        command=sys.executable, args=["-m", "ko_pii.integrations.mcp_server"], env=env,
+        command=sys.executable, args=["-m", "ko_pii.integrations.mcp_server", *args], env=env,
     )
     async with stdio_client(parameters, errlog=stderr) as (reader, writer):
         async with mcp.ClientSession(reader, writer) as session:
@@ -63,12 +63,12 @@ async def connected_session(stderr):
             yield session
 
 
-def run_stdio(tmp_path, exercise):
+def run_stdio(tmp_path, exercise, args=()):
     pytest.importorskip("mcp")
     log = tmp_path / "server.log"
     with log.open("w", encoding="utf-8") as stderr:
         async def bounded():
-            async with connected_session(stderr) as session:
+            async with connected_session(stderr, args) as session:
                 await exercise(session)
         asyncio.run(asyncio.wait_for(bounded(), timeout=30))
     return log.read_text(encoding="utf-8")
@@ -77,6 +77,80 @@ def run_stdio(tmp_path, exercise):
 def payload(result):
     assert not result.model_dump(by_alias=True)["isError"]
     return json.loads(result.content[0].text)
+
+
+def test_redaction_profile_only_exposes_value_free_status_and_masking(tmp_path):
+    async def exercise(session):
+        names = {t.name for t in (await session.list_tools()).tools}
+        assert names == {"redact_text", "status"}
+        status = payload(await session.call_tool("status", {}))
+        assert status["profile"] == "redact"
+        assert status["detector"] == "rules"
+        assert status["vault_enabled"] is False
+        assert status["model_revision"] is None
+        assert status["model_threads"] is None
+        assert status["pre_model_filter"] is False
+        r = payload(await session.call_tool("redact_text", {"text": "메일 demo@example.com"}))
+        assert r == {"status": "processed", "text": "메일 [이메일]", "masked": 1, "review": 0}
+        held = payload(await session.call_tool("redact_text", {"text": "https://example.com/path"}))
+        assert held == {"status": "review_required", "text": None, "masked": 0, "review": 1}
+        for name, args in (
+            ("detect_pii", {"text": "demo@example.com"}),
+            ("reveal", {"token": "<EMAIL_1>", "vault_id": "x"}),
+            ("status", {"text": "demo@example.com"}),
+            ("redact_text", {"text": "x" * 32_769}),
+            ("redact_text", {"text": "demo@example.com", "strategy": "tokenize"}),
+        ):
+            error = await session.call_tool(name, args)
+            assert error.model_dump(by_alias=True)["isError"]
+            assert "demo@example.com" not in error.model_dump_json()
+
+    log = run_stdio(tmp_path, exercise, ("--profile", "redact"))
+    assert "demo@example.com" not in log and "https://example.com/path" not in log
+
+
+def test_check_reports_capabilities_without_entering_stdio(monkeypatch, capsys):
+    pytest.importorskip("mcp")
+    from ko_pii.integrations import mcp_server as module
+
+    monkeypatch.setattr(module, "_run", lambda server: pytest.fail("check entered stdio"))
+    assert module.main(["--profile", "redact", "--check"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["profile"] == "redact"
+    assert captured.err == ""
+
+
+def test_missing_explicit_veil_does_not_silently_fall_back(tmp_path, capsys):
+    pytest.importorskip("mcp")
+    from ko_pii.integrations import mcp_server as module
+
+    assert module.main(["--profile", "redact", "--veil-model", str(tmp_path), "--check"]) == 1
+    captured = capsys.readouterr()
+    assert "Veil setup failed" in captured.err
+    assert str(tmp_path) not in captured.err
+    assert captured.out == ""
+
+
+def test_check_reports_explicit_veil_threads(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("mcp")
+    from ko_pii.integrations import mcp_server as module, veil_context
+
+    class Detector:
+        model_revision = veil_context.MODEL_REVISION
+
+        def __init__(self, path, threads):
+            self.threads = threads
+
+        def detect(self, text):
+            assert text == "Synthetic model check."
+            return ()
+
+    monkeypatch.setattr(veil_context, "VeilContextAdapter", Detector)
+    assert module.main(["--profile", "redact", "--veil-model", str(tmp_path),
+                        "--veil-threads", "8", "--check"]) == 0
+    caps = json.loads(capsys.readouterr().out)
+    assert caps["model_threads"] == 8
+    assert caps["model_revision"] == veil_context.MODEL_REVISION
 
 
 def test_real_stdio_all_tools_and_vault_reuse(tmp_path):

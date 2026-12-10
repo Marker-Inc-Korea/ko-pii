@@ -33,16 +33,35 @@ from ko_pii.integrations._rag import mask_metadata
 from copy import deepcopy
 
 
-def _require() -> Any:
+def _require() -> tuple[Any, Any]:
     try:
+        from llama_index.core import schema
         from llama_index.core.postprocessor.types import BaseNodePostprocessor
-        from llama_index.core.schema import NodeWithScore  # noqa: F401
-        return BaseNodePostprocessor
+        return BaseNodePostprocessor, schema
     except ImportError as exc:  # pragma: no cover - 설치 안내 경로
         raise ImportError(
             "KoPiiNodePostprocessor 는 llama-index-core 가 필요합니다. "
             "설치: pip install ko-pii[llamaindex]"
         ) from exc
+
+
+def _source_text(node: Any, text_types: tuple[type, ...]) -> str:
+    # ImageNode and IndexNode inherit TextNode but carry unprocessed payloads.
+    if type(node) not in text_types:
+        raise TypeError("KoPiiNodePostprocessor requires built-in text-only nodes")
+    if any(getattr(node, name, None) is not None
+           for name in ("image_resource", "audio_resource", "video_resource")):
+        raise TypeError("KoPiiNodePostprocessor does not accept attached media")
+    resource = getattr(node, "text_resource", None)
+    if resource is None:
+        text = getattr(node, "text", "")
+    else:
+        if any(getattr(resource, name, None) is not None for name in ("data", "path", "url")):
+            raise TypeError("KoPiiNodePostprocessor requires inline text, not binary data, paths, or URLs")
+        text = resource.text
+    if not isinstance(text, str):
+        raise TypeError("KoPiiNodePostprocessor requires string content")
+    return text
 
 
 def KoPiiNodePostprocessor(
@@ -69,7 +88,11 @@ def KoPiiNodePostprocessor(
     -------
     ``BaseNodePostprocessor`` 인스턴스. llama-index-core 미설치 시 ImportError.
     """
-    base = _require()
+    base, schema = _require()
+    text_types: tuple[type, ...] = (schema.TextNode, schema.Document)
+    resource_node = getattr(schema, "Node", None)
+    if resource_node is not None:
+        text_types += (resource_node,)
     mode_enum = ProcessingMode[mode] if isinstance(mode, str) else mode
     _inc = validate_label_filter(include, name="include")
     _exc = validate_label_filter(exclude, name="exclude")
@@ -83,18 +106,26 @@ def KoPiiNodePostprocessor(
         def _postprocess_nodes(
             self, nodes: Any, query_bundle: Any = None
         ) -> Any:
+            def unwrap(item: Any) -> Any:
+                return item.node if type(item) is schema.NodeWithScore else item
+
+            # Preflight all node types before masking anything into a shared Vault.
+            texts = [_source_text(unwrap(item), text_types) for item in nodes]
             # vault 가 주어지면 그것을(영속·복원), 아니면 쿼리당 하나 공유(노드 간 일관성)
             anon = Anonymizer(
                 mode=mode_enum, strategy=strategy,
                 include=_inc, exclude=_exc, vault=vault,
             )
             result = deepcopy(nodes)
-            for nws in result:
-                node = getattr(nws, "node", nws)
-                text = getattr(node, "text", None)
-                if not isinstance(text, str):
-                    raise TypeError("KoPiiNodePostprocessor requires text nodes")
-                node.text = anon.process(text).text
+            for item, text in zip(result, texts):
+                node = unwrap(item)
+                masked = anon.process(text).text
+                resource = getattr(node, "text_resource", None)
+                if resource is not None:
+                    resource.text = masked
+                elif getattr(node, "text", None) is not None:
+                    # Legacy TextNode and Document have a writable text field.
+                    node.set_content(masked)
                 node.metadata = mask_metadata(node.metadata, anon)
             return result
 

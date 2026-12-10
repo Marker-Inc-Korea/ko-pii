@@ -76,7 +76,8 @@ _BANK_END = r"(?=\W|$|" + _BANK_PARTICLE + r"(?!\w))"
 
 # anchor 1: "계좌" 키워드가 *직전* 에 (콜론·번호 옵션 허용)
 _KEYWORD_PATTERN = re.compile(
-    r"계좌(?:\s*(?:번호|번))?" + _VALUE_PREFIX + r"(?P<value>" + _NUMBER + r")"
+    r"계좌(?:\s*(?:번호|번))?(?:[은는이가인](?=[\s:=]))?"
+    + _VALUE_PREFIX + r"(?P<value>" + _NUMBER + r")"
 )
 
 # anchor 2: 은행명이 *앞* 에 (선택적 콜론·공백)
@@ -92,6 +93,10 @@ _BANK_AFTER_PATTERN = re.compile(
     r"(?P<value>" + _NUMBER + r")"
     r'''\s*(?:["'”’」』)]\s*)?(?:,\s*)?'''
     r"(?P<bank>" + _BANK_PATTERN + r")" + _BANK_END
+)
+_ACCOUNT_AFTER_PATTERN = re.compile(
+    r"(?<![\w-])(?<!- )(?P<value>" + _NUMBER + r")"
+    r"[은는이가]?[ \t]+계좌(?:로|에서)(?!\w)"
 )
 
 
@@ -191,4 +196,24 @@ def detect(text: str) -> Iterator[DetectionResult]:
             legal_basis=LEGAL_BASIS,
             extra={"digits": digits, "length": len(digits),
                    "bank": bank, "category": CATEGORY},
+        )
+
+    if "계좌로" not in text and "계좌에서" not in text:
+        return
+    occupied = sorted(seen)
+    for m in _ACCOUNT_AFTER_PATTERN.finditer(text):
+        raw = m.group("value")
+        # A bare number before a generic account phrase is not enough evidence.
+        if "-" not in raw:
+            continue
+        digits = _normalize_and_check(raw)
+        if digits is None or _overlaps_previous(m.span("value"), occupied):
+            continue
+        start, end = m.span("value")
+        yield DetectionResult(
+            label=LABEL, text=raw, start=start, end=end,
+            risk_level=RiskLevel.HIGH, confidence=0.9,
+            evidence=["pattern:account", "keyword:계좌", "position:after"],
+            legal_basis=LEGAL_BASIS,
+            extra={"digits": digits, "length": len(digits), "category": CATEGORY},
         )

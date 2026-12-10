@@ -7,8 +7,35 @@
 ## 설치
 
 ```bash
-pip install ko-pii[mcp]
+python -m pip install '.[mcp]'
 ```
+
+현재 소스 체크아웃에서 실행합니다. 새로 연결하는 경우 원문 탐지·복원 도구가
+없는 `--profile redact`를 권장합니다. 설치 확인은 실제 문서를 사용하지 않습니다.
+
+```bash
+ko-pii-mcp-server --profile redact --check
+```
+
+정상이면 서버가 대기하지 않고 `profile: redact`, `detector: rules` 등이 담긴
+JSON을 출력한 뒤 종료합니다. 호스트에서 시작할 때는 `--check`를 빼세요.
+모델까지 켜려면 `.[mcp,veil]`을 설치하고 [고정 모델 파일](CONTEXTUAL_DETECTION.md)을
+준비한 뒤 `--profile redact --veil-model /absolute/path/to/veil-model`을 사용합니다.
+설치 확인에도 같은 인자를 쓰면 합성 문장으로 로딩과 추론을 확인합니다.
+모델이 잘못되면 자동으로 룰 모드로 돌아가지 않습니다.
+
+## Codex 연결
+
+```bash
+codex mcp add ko-pii -- /absolute/path/to/venv/bin/ko-pii-mcp-server --profile redact
+codex mcp list
+```
+
+경로를 설치한 실행 파일의 절대경로로 바꾸고 새 세션에서 `status`를 호출하세요.
+Windows 가상환경에서는 `Scripts/ko-pii-mcp-server.exe`를 사용합니다.
+[Codex MCP 설정 안내](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
+이미 같은 이름으로 등록했다면 **기존 설정과 별도 프로필을 중복 등록하지 말고**
+연결 인자를 확인하세요.
 
 ## Claude Desktop 통합
 
@@ -19,15 +46,29 @@ pip install ko-pii[mcp]
 {
   "mcpServers": {
     "ko-pii": {
-      "command": "ko-pii-mcp-server"
+      "command": "/absolute/path/to/venv/bin/ko-pii-mcp-server",
+      "args": ["--profile", "redact"]
     }
   }
 }
 ```
 
-Claude Desktop 재시작 → "ko-pii" 도구가 Claude 에 자동 표시됨.
+## 마스킹 전용 도구
 
-## 제공 도구 (LLM 이 호출 가능)
+- `status()`: 파일이나 사용자 원문을 읽지 않고 실행 모드, 탐지기, 모델 리비전을 확인합니다.
+- `redact_text(text)`: 최대 32,768자에 대해 PARANOID/redact로 처리합니다.
+  서버 Vault를 만들지 않습니다. 탐지한 항목 중 치환하지 않은 항목이 있으면
+  `review_required`와 건수만 반환하고 `text`는 `null`입니다.
+
+`processed`는 개인정보가 없거나 외부 전송이 승인됐다는 뜻이 아닙니다. 탐지하지
+못한 내용은 남을 수 있습니다. 사용자가 호스트의 모델 입력에 붙여 넣은 원문은
+MCP 호출보다 먼저 모델로 전달될 수 있습니다. **원문을 외부로 보내면 안 되는
+문서는 먼저 로컬 CLI로 처리한 뒤 결과만 전달하세요.**
+
+## 기존 호환 도구
+
+인수 없이 실행하거나 `--profile legacy`를 선택할 때만 아래 도구를 제공하며,
+종전 도구 이름·입력·정상 응답은 유지합니다.
 
 ### 1. `detect_pii(text)`
 PII 검출만 (가명화 X). 라벨·위치·신뢰도·법적 근거 반환.
@@ -102,17 +143,7 @@ PII 검출만 (가명화 X). 라벨·위치·신뢰도·법적 근거 반환.
 ### 호스트에서 도구를 호출하는 흐름과 주의점
 
 ```
-사용자 → "이 공문서 요약해줘: [긴 한국 공문서]"
-       ↓
-Claude → (MCP 도구 호출) anonymize(text=..., mode="PARANOID")
-       ↓
-ko-pii 서버 → 가명화된 텍스트 + vault_id 반환
-       ↓
-Claude → 가명본으로 요약 생성
-       ↓
-Claude → (도구 호출) reveal(token=<PERSON_1>, vault_id=...) 필요 시 복원
-       ↓
-사용자 → 요약 (원문 입력과 복원 응답의 전송 범위는 호스트가 결정)
+원문 파일 → 로컬 CLI (ko-pii --strategy redact) → 가명본 확인 → 필요한 부분만 모델에 전달
 ```
 
 ### 이점
@@ -132,7 +163,7 @@ original은 원문을 포함할 수 있으며 호스트가 도구 결과를 모�
 
 ```bash
 # stdio 서버 실행
-ko-pii-mcp-server
+ko-pii-mcp-server --profile redact
 
 # JSON-RPC 메시지를 stdin 으로 전달 (테스트용)
 ```

@@ -54,7 +54,6 @@ class _BIOESDecoder:
         self.starts = starts
         self.inside = inside
         self.ends = ends
-        self.open_states = np.concatenate((inside, ends))
         self.opening = np.sort(np.concatenate(([self.outside], starts, singles)))
         self.closing = np.sort(np.concatenate(([self.outside], ends, singles)))
 
@@ -70,7 +69,8 @@ class _BIOESDecoder:
             closed = self.closing[state[self.closing].argmax()]
             ongoing = np.where(state[self.starts] >= state[self.inside], self.starts, self.inside)
             back[t, self.opening] = closed
-            back[t, self.open_states] = np.tile(ongoing, 2)
+            back[t, self.inside] = ongoing
+            back[t, self.ends] = ongoing
             state = state[back[t]] + scores[t]
         last = int(self.closing[state[self.closing].argmax()])
         path = [last]
@@ -93,6 +93,8 @@ class VeilContextAdapter:
     """
 
     name = "veil-context-int8"
+    model_revision = MODEL_REVISION
+    max_text_chars = _MAX_CHARS
 
     def __init__(
         self,
@@ -135,6 +137,10 @@ class VeilContextAdapter:
         )
         self._runtime = (np, tokenizer, session, _BIOESDecoder(tags, np))
         return self._runtime
+
+    def prepare(self) -> None:
+        """Verify and load the local checkpoint without consuming user text."""
+        self._load()
 
     def detect(self, text: str) -> Iterator[DetectionResult]:
         if len(text) > _MAX_CHARS:

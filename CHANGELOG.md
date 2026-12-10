@@ -5,6 +5,37 @@
 
 ## [Unreleased]
 
+## [1.29.0] - 2026-12-10
+
+### Added
+
+- MCP의 `--profile redact`가 마스킹과 상태 확인만 제공합니다. 탐지 후 남은 검토
+  항목이 있으면 본문을 보류하며, Vault와 원문 복원 도구를 제공하지 않습니다.
+  `--check`로 실제 원문 없이 실행 설정을 확인할 수 있습니다.
+- 단일 텍스트·폴더 CLI와 MCP 마스킹 모드에서 `--veil-model`로 로컬 INT8 모델을 사용합니다.
+  폴더 처리에서는 모델을 한 번만 로드하고 파일별 토큰 상태는 분리합니다. 모델 설정 실패 시
+  자동으로 룰 전용 모드로 전환하지 않습니다.
+- `--veil-threads`로 CLI와 MCP에서 CPU 스레드 수를 지정하고 실행 상태에서 확인할 수
+  있습니다. 기본값은 4입니다.
+- 외부 평가에서 `--baseline`과 `--fail-on-new-retained`로 같은 표본의 최종 치환 회귀를
+  확인합니다.
+
+### Performance
+
+- MCP 도구 정의와 입력 검증기를 요청마다 재생성하지 않고 재사용합니다.
+- Veil 디코더의 토큰별 임시 배열 할당을 줄였습니다.
+- 요청한 라벨을 생성할 수 없는 검출기와, 역할 분담으로 버려질 1차 룰의 실행을 건너뜁니다.
+  숫자가 없는 처리 뷰에서는 숫자를 반드시 요구하는 검출기만 생략합니다.
+
+### Fixed
+
+- 조사나 서술어가 붙은 계좌·생년월일, 읍·면이 포함된 도로명주소를 놓치는 경우를
+  보강했습니다. 인명으로 잘못 가리던 존댓말 어미·직책 복합어도 줄였습니다.
+- LlamaIndex 연동이 캡션만 가리고 미처리 첨부자료를 전달하지 않도록, 이미지 노드·멀티미디어
+  첨부·외부 참조가 있는 리소스와 미지원 노드 유형을 처리 전에 거부합니다.
+- 인라인 텍스트만 담은 LlamaIndex `Document`와 `Node`는 텍스트 리소스에 치환 결과를 씁니다.
+  문서 ID·점수와 원본 객체는 유지합니다. [지원 범위](docs/RAG_BOUNDARIES.md)를 확인하세요.
+
 ## [1.28.0] - 2026-12-10
 
 ### Added
@@ -1310,7 +1341,8 @@ Phase 9 — 실데이터 평가 + 룰 정제.
 
 전체 Phase 1~11 개발 히스토리는 git log 및 `docs/` 참조.
 
-[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.28.0...HEAD
+[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.29.0...HEAD
+[1.29.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.28.0...v1.29.0
 [1.28.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.27.0...v1.28.0
 [1.21.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.20.1...v1.21.0
 [1.13.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.12.1...v1.13.0

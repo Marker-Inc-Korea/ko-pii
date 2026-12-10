@@ -89,6 +89,9 @@ _PATTERN_BIRTH_YEAR = re.compile(
     r"(\d{2,4})"
     r"\s*년\s*생"
 )
+_BIRTH_PHRASE_AFTER = re.compile(
+    r"[ \t]*(?:에[ \t]*)?(?:태어나신|태어난|태어났(?:다|습니다|으며)|출생(?:한|하신|했다))(?![가-힣])"
+)
 
 
 def _normalize_year(year: int) -> int | None:
@@ -201,8 +204,9 @@ def detect(text: str) -> Iterator[DetectionResult]:
         kw = _has_keyword_before(text, m.start())
         # context anchor 완화: 키워드 없어도 (a) "년생" marker (b) 풀네임 인접 OK
         has_marker = _has_birth_marker_after(text, m.end())
-        has_name_ctx = _has_person_context_nearby(text, m.start(), m.end())
-        if kw is None and not has_marker and not has_name_ctx:
+        birth_phrase = _BIRTH_PHRASE_AFTER.match(text, m.end()) is not None
+        if (kw is None and not has_marker and not birth_phrase
+                and not _has_person_context_nearby(text, m.start(), m.end())):
             continue  # 단순 날짜 (회의·작성일 등) — 거부
         span = (m.start(), m.end())
         seen.add(span)
@@ -216,7 +220,7 @@ def detect(text: str) -> Iterator[DetectionResult]:
             evidence=[
                 "pattern:birth_korean",
                 f"date:{year}-{month:02d}-{day:02d}",
-                f"keyword:{kw}" if kw else "marker:생",
+                f"keyword:{kw}" if kw else ("marker:birth_phrase_after" if birth_phrase else "marker:생"),
             ],
             legal_basis=LEGAL_BASIS,
             extra={
@@ -242,7 +246,8 @@ def detect(text: str) -> Iterator[DetectionResult]:
             continue
         kw = _has_keyword_before(text, m.start())
         # 숫자 날짜: 키워드 또는 풀네임 인접 필요
-        if kw is None and not _has_person_context_nearby(text, m.start(), m.end()):
+        birth_phrase = _BIRTH_PHRASE_AFTER.match(text, m.end()) is not None
+        if kw is None and not birth_phrase and not _has_person_context_nearby(text, m.start(), m.end()):
             continue
         seen.add(span)
         occupied.add(*span)
@@ -256,7 +261,7 @@ def detect(text: str) -> Iterator[DetectionResult]:
             evidence=[
                 "pattern:birth_numeric",
                 f"date:{year}-{month:02d}-{day:02d}",
-                f"keyword:{kw}",
+                "marker:birth_phrase_after" if kw is None and birth_phrase else f"keyword:{kw}",
             ],
             legal_basis=LEGAL_BASIS,
             extra={

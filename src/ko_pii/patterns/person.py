@@ -54,6 +54,8 @@ _FIELD_ITEM = re.compile(
 )
 _FLOOR_AFTER = re.compile(r"[ \t]*[0-9]+층")
 _ROOM_AFTER = re.compile(r"[ \t]*[0-9]+(?:호실|호|층)")
+_NON_PERSON_ROLE_COMPOUNDS = frozenset({"지도교수", "진료과"})
+_TRAINING_CONTEXT_AFTER = re.compile(r"[ \t]+(?:이수증|종료[ \t]+후)")
 
 
 def _is_address_unit_context(text: str, start: int, name: str) -> bool:
@@ -559,6 +561,7 @@ def _detect_with_dict(
     # 고신뢰 인명 추출 + 누적 사전에 *즉시 등록* → 같은 문서 내 다른 등장도
     # 누적 사전 부스트로 잡힘
     macro_spans: set[tuple[int, int]] = set()
+    emitted: list[tuple[Any, ...]] = []  # (cand, particle, score, evidence)
     for p_start, p_end, agency, person_text, title in _macro_matches(text):
         if claimed(p_start, p_end):
             continue
@@ -579,26 +582,9 @@ def _detect_with_dict(
         # 매크로 통과 = 0.95 신뢰
         name_dict.add(person_text, 0.95, (p_start, p_end), evidence)
         macro_spans.add((p_start, p_end))
+        emitted.append((cand, None, 0.95, evidence))
 
     pending: list[tuple[NameCandidate, float, list[str], str | None]] = []
-    emitted: list[tuple[Any, ...]] = []  # (cand, particle, score, evidence)
-    # 매크로로 잡은 것은 우선 emit
-    for p_start, p_end, agency, person_text, title in _macro_matches(text):
-        if claimed(p_start, p_end):
-            continue
-        if _is_common_or_excluded(person_text, exclusions):
-            continue
-        if is_field_label(person_text) or is_title(person_text):
-            continue
-        if is_agency(person_text) or normalize_agency(person_text) is not None:
-            continue
-        cand = NameCandidate(name=person_text, start=p_start, end=p_end)
-        evidence = [
-            "pattern:macro_agency_person_title",
-            f"pos:agency({agency})",
-            f"pos:title_validated({title})",
-        ]
-        emitted.append((cand, None, 0.95, evidence))
     # ------ Pass A
     for m in _CANDIDATE.finditer(text):
         raw = m.group(1)
@@ -642,6 +628,13 @@ def _detect_with_dict(
         # like an administrative-unit name (경기도, 성남시, 가평군) — unless
         # a person-field label is right before.
         if not label_before:
+            # Do not split a role noun into an apparent name + title, or promote
+            # a polite imperative just because a verified identifier is nearby.
+            if (raw.endswith(("십시오", "십시요"))
+                    or raw in _NON_PERSON_ROLE_COMPOUNDS
+                    or stem in _NON_PERSON_ROLE_COMPOUNDS
+                    or (stem == "연수" and _TRAINING_CONTEXT_AFTER.match(text, m.end()))):
+                continue
             # Reject any token that is a known agency (full or abbreviation),
             # district, province, or street/admin-unit by suffix shape.
             if (is_agency(raw)

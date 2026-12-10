@@ -8,21 +8,23 @@ ko-pii 의 기능을 *함수* 처럼 호출할 수 있다.
 
     pip install ko-pii[mcp]
 
-실행 (stdio 모드, LLM 클라이언트 통합용)::
+새 연결용 실행 (stdio, 원문 복원 도구 없음)::
 
-    ko-pii-mcp-server
+    ko-pii-mcp-server --profile redact
 
 또는 Claude Desktop / Cline 등의 ``mcp_settings.json`` 에 등록::
 
     {
       "mcpServers": {
         "ko-pii": {
-          "command": "ko-pii-mcp-server"
+          "command": "ko-pii-mcp-server",
+          "args": ["--profile", "redact"]
         }
       }
     }
 
-제공 도구 (LLM 이 호출 가능):
+`--profile redact` 도구는 `redact_text`와 `status`만 제공한다.
+인수 없이 실행하면 기존 클라이언트용 `legacy` 도구를 유지한다:
 - ``detect_pii(text)`` — PII 검출만 (가명화 X)
 - ``anonymize(text, mode, strategy)`` — 가명화 + 결과 본문 반환
 - ``reveal(token, vault_id)`` — 토큰에서 원본 복원 (호스트의 별도 승인/권한 검사 필요)
@@ -33,6 +35,7 @@ ko-pii 의 기능을 *함수* 처럼 호출할 수 있다.
 """
 from __future__ import annotations
 
+import argparse
 import asyncio
 import inspect
 import json
@@ -42,6 +45,7 @@ import uuid
 from typing import TYPE_CHECKING, Any, Callable, cast
 
 if TYPE_CHECKING:
+    from ko_pii.integrations.veil_context import VeilContextAdapter
     from ko_pii.vault.reversible import ReversibleVault
 
 try:
@@ -69,6 +73,23 @@ def _ensure_mcp() -> None:
 
 # 세션별 vault 관리 (in-memory)
 _VAULTS: dict[str, "ReversibleVault"] = {}
+_REDACT_MAX_CHARS = 32_768
+
+
+def _configuration(profile: str, veil: VeilContextAdapter | None) -> dict[str, Any]:
+    from ko_pii import __version__
+
+    return {
+        "version": __version__,
+        "profile": profile,
+        "detector": "veil+rules" if veil is not None else "rules",
+        "model_revision": veil.model_revision if veil is not None else None,
+        "model_threads": veil.threads if veil is not None else None,
+        "transport": "stdio",
+        "max_text_chars": _REDACT_MAX_CHARS if profile == "redact" else None,
+        "vault_enabled": profile == "legacy",
+        "pre_model_filter": False,
+    }
 
 
 class _ToolNameLogFilter(logging.Filter):
@@ -80,8 +101,32 @@ class _ToolNameLogFilter(logging.Filter):
         return True
 
 
-def _register_tools(server: Any = None) -> Any:
-    async def list_tools() -> "list[Any]":
+def _register_tools(
+    server: Any = None, *, profile: str = "legacy", veil: VeilContextAdapter | None = None,
+) -> Any:
+    def make_tools() -> list[Any]:
+        if profile == "redact":
+            return [
+                types.Tool.model_validate({
+                    "name": "redact_text",
+                    "description": (
+                        "Redact Korean PII without a vault. If a detected span needs review, "
+                        "withhold the result text and report counts only. Use with synthetic or "
+                        "already shareable input: a local tool cannot undo what the host has sent."
+                    ),
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {"text": {"type": "string", "maxLength": _REDACT_MAX_CHARS}},
+                        "required": ["text"],
+                        "additionalProperties": False,
+                    },
+                }),
+                types.Tool.model_validate({
+                    "name": "status",
+                    "description": "Report the local masking profile and detector without reading any text.",
+                    "inputSchema": {"type": "object", "additionalProperties": False},
+                }),
+            ]
         return [
             types.Tool.model_validate({
                 "name": "detect_pii",
@@ -158,10 +203,43 @@ def _register_tools(server: Any = None) -> Any:
             }),
         ]
 
+    tools = make_tools()
+    validators = {
+        tool.name: Draft202012Validator(tool.model_dump(by_alias=True)["inputSchema"])
+        for tool in tools
+    }
+
+    async def list_tools() -> list[Any]:
+        return tools
+
     async def dispatch(name: str, arguments: dict[str, Any]) -> "list[Any]":
         from ko_pii import Anonymizer, ProcessingMode
         from ko_pii.detect import detect_all
         from ko_pii.analytics import score_combined_risk
+
+        if name == "status":
+            return [types.TextContent(
+                type="text", text=json.dumps(_configuration(profile, veil)),
+            )]
+
+        if name == "redact_text":
+            anon = Anonymizer(
+                mode=ProcessingMode.PARANOID, strategy="redact",
+                secondary_detector=veil,
+                merge_mode="role_split" if veil is not None else "union",
+                role_split_labels=veil.labels if veil is not None else None,
+            )
+            result = anon.process(arguments["text"])
+            blocked = len(result.blocked_items())
+            remaining = len(result.detections) - blocked
+            return [types.TextContent(
+                type="text", text=json.dumps({
+                    "status": "review_required" if remaining else "processed",
+                    "text": None if remaining else result.text,
+                    "masked": blocked,
+                    "review": remaining,
+                }, ensure_ascii=False),
+            )]
 
         if name == "detect_pii":
             text = arguments["text"]
@@ -261,13 +339,12 @@ def _register_tools(server: Any = None) -> Any:
         })
 
     async def call_tool(name: str, arguments: dict[str, Any]) -> Any:
-        tool = next((tool for tool in await list_tools() if tool.name == name), None)
-        if tool is None:
+        validator = validators.get(name)
+        if validator is None:
             return error_result("Unknown tool")
-        schema = tool.model_dump(by_alias=True)["inputSchema"]
         # SDK v2 does not validate low-level tool arguments or wrap exceptions.
         # Keep both versions consistent without echoing rejected PII in errors.
-        if not Draft202012Validator(schema).is_valid(arguments):
+        if not validator.is_valid(arguments):
             return error_result("Invalid tool arguments")
         try:
             content = await dispatch(name, arguments)
@@ -291,15 +368,16 @@ def _register_tools(server: Any = None) -> Any:
     return constructor("ko-pii", on_list_tools=on_list_tools, on_call_tool=on_call_tool)
 
 
-def build_server() -> Any:
+def build_server(*, profile: str = "legacy", veil: VeilContextAdapter | None = None) -> Any:
     _ensure_mcp()
+    if profile not in {"legacy", "redact"} or (veil is not None and profile != "redact"):
+        raise ValueError("Veil requires the redact profile")
     if callable(getattr(Server, "call_tool", None)):
-        return _register_tools(Server("ko-pii"))
-    return _register_tools()
+        return _register_tools(Server("ko-pii"), profile=profile, veil=veil)
+    return _register_tools(profile=profile, veil=veil)
 
 
-async def _run() -> None:
-    server = build_server()
+async def _run(server: Any) -> None:
     logger = logging.getLogger("mcp.server.lowlevel.server")
     name_filter = _ToolNameLogFilter()
     logger.addFilter(name_filter)
@@ -314,14 +392,43 @@ async def _run() -> None:
         logger.removeFilter(name_filter)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """ko-pii-mcp-server CLI entry point."""
+    parser = argparse.ArgumentParser(prog="ko-pii-mcp-server")
+    parser.add_argument("--profile", choices=("legacy", "redact"), default="legacy",
+                        help="Use redact for new connections; legacy preserves the four existing tools.")
+    parser.add_argument("--veil-model", metavar="DIRECTORY",
+                        help="Pinned local Veil model directory (requires --profile redact).")
+    parser.add_argument("--veil-threads", type=int, metavar="N",
+                        help="Veil CPU threads, 1-32 (default with --veil-model: 4).")
+    parser.add_argument("--check", action="store_true",
+                        help="Validate setup, print JSON capabilities, and exit without starting stdio.")
+    args = parser.parse_args(argv)
+    if args.veil_threads is not None and (not args.veil_model or not 1 <= args.veil_threads <= 32):
+        parser.error("--veil-threads requires --veil-model and an integer between 1 and 32")
+    if args.veil_model is not None and (not args.veil_model or args.profile != "redact"):
+        parser.error("--veil-model requires a local directory and --profile redact")
     try:
         _ensure_mcp()
     except ImportError as e:
         print(f"{e}", file=sys.stderr)
         return 1
-    asyncio.run(_run())
+    veil = None
+    if args.veil_model is not None:
+        from ko_pii.integrations.veil_context import VeilContextAdapter
+
+        try:
+            veil = VeilContextAdapter(args.veil_model, threads=args.veil_threads or 4)
+            list(veil.detect("Synthetic model check."))
+        except Exception:
+            print("ko-pii-mcp-server: Veil setup failed; check ko-pii[veil] and the pinned model files.",
+                  file=sys.stderr)
+            return 1
+    server = build_server(profile=args.profile, veil=veil)
+    if args.check:
+        print(json.dumps(_configuration(args.profile, veil)))
+        return 0
+    asyncio.run(_run(server))
     return 0
 
 

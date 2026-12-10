@@ -25,7 +25,7 @@ from ko_pii.core.overlap import resolve_overlaps
 from ko_pii.core.types import DetectionResult, RiskLevel
 from ko_pii.core.trace import OverlapTrace, validate_trace_limit
 from ko_pii.core.validation import validated_detection
-from ko_pii.integrations.hybrid import _merge_candidates, validate_merge_config
+from ko_pii.integrations.hybrid import DEFAULT_ROLE_SPLIT_LABELS, MergeMode, _merge_candidates, validate_merge_config
 from ko_pii.detect import _detect_candidates
 from ko_pii.labels import validate_label_filter
 from ko_pii.modes._apply import AppliedSpan, apply_substitutions
@@ -127,12 +127,17 @@ class Anonymizer:
         # Structured fields supply a per-call union, never mutate shared policy.
         mode, delegated = validate_merge_config(self.merge_mode, self.role_split_labels)
         trace = OverlapTrace(self.trace_limit) if self.trace_limit else None
+        primary_exclude = self.exclude
+        if self.secondary_detector is not None and mode == MergeMode.ROLE_SPLIT:
+            validated_exclude = validate_label_filter(self.exclude, name="exclude") or ()
+            selected = DEFAULT_ROLE_SPLIT_LABELS if delegated is None else delegated
+            primary_exclude = tuple(frozenset(validated_exclude) | selected)
         # Keep competing labels until merge confidence, delegation and the
         # output policy are known. A REVIEW candidate must not hide a BLOCK.
         primary = _detect_candidates(
             text,
             include=self.include,
-            exclude=self.exclude,
+            exclude=primary_exclude,
             person_exclusions=exclusions,
         )
         # Optional secondary detector (ML 어댑터 등) 가 있으면 결과 병합

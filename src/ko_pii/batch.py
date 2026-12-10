@@ -28,13 +28,16 @@ import time
 from dataclasses import dataclass, field
 from multiprocessing import Pool
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import TYPE_CHECKING, Iterable, Optional
 
 from ko_pii.core.modes import ProcessingMode
 from ko_pii.io_.bounded import BoundedReadError, FileReadPolicy
 from ko_pii.io_.isolated import default_read_policy, read_text_isolated
 from ko_pii.io_.atomic import write_text_atomic
 from ko_pii.labels import validate_label_filter
+
+if TYPE_CHECKING:
+    from ko_pii.integrations.veil_context import VeilContextAdapter
 
 
 @dataclass
@@ -62,6 +65,7 @@ class BatchSummary:
     elapsed_s: float = 0.0
     results: list[FileResult] = field(default_factory=list)
     skipped: list[dict[str, str]] = field(default_factory=list)
+    context_detector: Optional[dict[str, object]] = None
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -179,6 +183,8 @@ def _process_single(
         tuple[str, ...],
         FileReadPolicy, float,
     ],
+    *,
+    veil: VeilContextAdapter | None = None,
 ) -> FileResult:
     (
         input_path,
@@ -196,12 +202,20 @@ def _process_single(
         from ko_pii.anonymizer import Anonymizer
         from ko_pii.core.modes import Action, ProcessingMode as PM
         document = read_text_isolated(input_path, policy=read_policy, timeout=extraction_timeout)
+        if veil is not None and len(document.text) > veil.max_text_chars:
+            raise BoundedReadError(
+                "veil_input_too_large", f"Veil supports up to {veil.max_text_chars:,} characters",
+                coverage=document.coverage,
+            )
         anon = Anonymizer(
             mode=PM(mode),
             strategy=strategy,
             include=include,
             exclude=exclude,
             person_exclusions=person_exclusions,
+            secondary_detector=veil,
+            merge_mode="role_split" if veil is not None else "union",
+            role_split_labels=veil.labels if veil is not None else None,
         )
         result = anon.process(document.text)
 
@@ -267,6 +281,8 @@ def process_paths(
     extraction_timeout: float = 30.0,
     allow_empty: bool = False,
     protected_paths: Iterable[str] = (),
+    veil_model: str | Path | None = None,
+    veil_threads: int = 4,
 ) -> BatchSummary:
     """입력 파일·디렉토리·glob 들을 일괄 처리.
 
@@ -275,6 +291,7 @@ def process_paths(
     워커 수와 관계없이 파일마다 별도 Anonymizer/Vault를 사용합니다. 문서 간 토큰
     일관성이나 감사 가능한 가역 Vault가 필요하면 단일 파일 API를 사용하십시오.
     protected_paths의 설정 파일과 예정 출력이 충돌하면 모든 쓰기 전에 거부합니다.
+    veil_model은 workers=1에서만 지원되며 배치 전체에서 하나의 로컬 모델을 재사용합니다.
     """
     from ko_pii.patterns.person import normalize_exclusions
 
@@ -283,6 +300,11 @@ def process_paths(
     exclude_values = validate_label_filter(exclude, name="exclude")
     if workers < 1 or not math.isfinite(extraction_timeout) or extraction_timeout <= 0:
         raise ValueError("workers and extraction timeout must be positive")
+    if veil_model is not None and (not veil_model or workers != 1):
+        raise ValueError("veil_model requires a local model directory and workers=1")
+    if (type(veil_threads) is not int or not 1 <= veil_threads <= 32
+            or (veil_model is None and veil_threads != 4)):
+        raise ValueError("veil_threads requires veil_model and an integer between 1 and 32")
     input_values = list(inputs)
     protected = [os.path.realpath(path) for path in protected_paths]
     output_root = os.path.realpath(output_dir)
@@ -330,10 +352,26 @@ def process_paths(
             extraction_timeout,
         ))
 
+    veil = None
+    if veil_model is not None:
+        from ko_pii.integrations.veil_context import VeilContextAdapter
+
+        try:
+            veil = VeilContextAdapter(veil_model, threads=veil_threads)
+            veil.prepare()
+        except Exception:
+            raise BoundedReadError(
+                "veil_setup_failed", "Check ko-pii[veil] and provide all three pinned files in --veil-model.",
+            ) from None
+        summary.context_detector = {
+            "name": veil.name, "labels": sorted(veil.labels),
+            "model_revision": veil.model_revision, "threads": veil.threads,
+        }
+
     if workers <= 1:
         results = []
         for i, args in enumerate(args_list):
-            r = _process_single(args)
+            r = _process_single(args, veil=veil)
             results.append(r)
             if progress:
                 _print_progress(i + 1, len(files), r)

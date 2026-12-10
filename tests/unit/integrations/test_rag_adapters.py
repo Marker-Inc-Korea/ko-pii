@@ -94,6 +94,79 @@ def test_llamaindex_masks_llm_metadata_without_mutating_retrieval_nodes():
     assert later[0].node.text != later[1].node.text
 
 
+@pytest.mark.parametrize("kind", ["ImageNode", "IndexNode", "custom-text", "Document"])
+def test_llamaindex_rejects_unsupported_nodes_before_touching_shared_vault(kind):
+    schema = pytest.importorskip("llama_index.core.schema")
+    from ko_pii.integrations.llamaindex import KoPiiNodePostprocessor
+    from ko_pii.vault import ReversibleVault
+
+    if kind == "ImageNode":
+        node = schema.ImageNode(text="caption", image_url="https://example.invalid/image.png")
+    elif kind == "IndexNode":
+        node = schema.IndexNode(text="index", index_id="index-001", obj=schema.TextNode(text="demo@example.com"))
+    elif kind == "custom-text":
+        class CustomTextNode(schema.TextNode):
+            attachment: str = "demo@example.com"
+
+        node = CustomTextNode(text="caption")
+    else:
+        if not hasattr(schema, "MediaResource"):
+            pytest.skip("this SDK has no media resources")
+        node = schema.Document(text="caption", audio_resource=schema.MediaResource(data=b"synthetic"))
+
+    vault = ReversibleVault()
+    first = schema.TextNode(text="demo@example.com")
+    nodes = [schema.NodeWithScore(node=first), schema.NodeWithScore(node=node)]
+    with pytest.raises(TypeError, match="text-only|attached media") as error:
+        KoPiiNodePostprocessor(vault=vault).postprocess_nodes(nodes)
+    assert len(vault) == 0
+    assert first.text == "demo@example.com"
+    assert "example." not in str(error.value)
+
+
+@pytest.mark.parametrize("resource_kind", ["image_resource", "audio_resource", "video_resource", "data", "path", "url"])
+def test_llamaindex_rejects_opaque_resources_on_builtin_nodes(resource_kind):
+    schema = pytest.importorskip("llama_index.core.schema")
+    from ko_pii.integrations.llamaindex import KoPiiNodePostprocessor
+
+    if not hasattr(schema, "MediaResource") or not hasattr(schema, "Node"):
+        pytest.skip("this SDK has no media resources")
+    if resource_kind.endswith("_resource"):
+        options = {resource_kind: schema.MediaResource(path="synthetic.dat"),
+                   "text_resource": schema.MediaResource(text="caption")}
+    else:
+        opaque = {"data": b"synthetic", "path": "synthetic.txt", "url": "https://example.invalid/synthetic"}
+        options = {"text_resource": schema.MediaResource(text="caption", **{resource_kind: opaque[resource_kind]})}
+    node = schema.Node(**options)
+    with pytest.raises(TypeError, match="attached media|requires inline text"):
+        KoPiiNodePostprocessor().postprocess_nodes([schema.NodeWithScore(node=node)])
+
+
+@pytest.mark.parametrize("kind", ["TextNode", "Document", "Node"])
+def test_llamaindex_masks_inline_text_only_nodes_of_supported_types(kind):
+    schema = pytest.importorskip("llama_index.core.schema")
+    from ko_pii.integrations.llamaindex import KoPiiNodePostprocessor
+    from ko_pii.vault import ReversibleVault
+
+    if kind == "Node":
+        if not hasattr(schema, "MediaResource") or not hasattr(schema, "Node"):
+            pytest.skip("this SDK has no media resources")
+        text_options = {"text_resource": schema.MediaResource(text="demo@example.com", mimetype="text/plain")}
+    else:
+        text_options = {"text": "demo@example.com"}
+    node = getattr(schema, kind)(id_="text-001", metadata={"contact": "demo@example.com"}, **text_options)
+    vault = ReversibleVault()
+    output = KoPiiNodePostprocessor(vault=vault).postprocess_nodes([schema.NodeWithScore(node=node, score=0.8)])
+    assert output[0].score == 0.8 and output[0].node.node_id == "text-001"
+    assert output[0].node.get_content(metadata_mode=schema.MetadataMode.NONE) == "<EMAIL_1>"
+    assert output[0].node.metadata == {"contact": "<EMAIL_1>"}
+    assert "demo@example.com" not in output[0].node.get_content(metadata_mode=schema.MetadataMode.LLM)
+    assert vault.reveal("<EMAIL_1>") == "demo@example.com"
+    assert node.get_content(metadata_mode=schema.MetadataMode.NONE) == "demo@example.com"
+    if kind == "Node":
+        assert output[0].node.text_resource.mimetype == "text/plain"
+
+
 def test_langchain_preserves_id_masks_nested_metadata_and_keeps_original():
     documents = pytest.importorskip("langchain_core.documents")
     from ko_pii.integrations.langchain import KoPiiRedactor

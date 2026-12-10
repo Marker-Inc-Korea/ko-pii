@@ -135,6 +135,39 @@ def test_failed_external_download_is_cleaned_up(tmp_path, monkeypatch, failure):
     assert not (tmp_path / "out.json").exists()
 
 
+def test_external_release_gate_detects_new_retention_and_rejects_another_slice(tmp_path, monkeypatch):
+    from ko_pii import Anonymizer
+
+    module = load_script("evaluate_external")
+    source = tmp_path / "k-pii-bench-track-a.jsonl"
+    source.write_text(json.dumps({
+        "doc_id": "synthetic", "text": "user@example.com",
+        "entities": [{"type": "EMAIL_ADDRESS", "start": 0, "end": 16}],
+    }) + "\n", encoding="utf-8")
+    protocol = tmp_path / "protocol.json"
+    protocol.write_text(json.dumps({
+        "source_bytes": source.stat().st_size, "source_sha256": module.sha256(source),
+        "population": 1, "sample_size": 1,
+    }), encoding="utf-8")
+    monkeypatch.setattr(module, "PROTOCOL", protocol)
+    baseline, output = tmp_path / "before.json", tmp_path / "after.json"
+    common = ["evaluate_external", "--cache", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", [*common, "--output", str(baseline)])
+    assert module.main() == 0
+
+    monkeypatch.setattr(Anonymizer, "_apply", lambda self, text, to_block, trace: text)
+    monkeypatch.setattr(sys, "argv", [
+        *common, "--output", str(output), "--baseline", str(baseline), "--fail-on-new-retained",
+    ])
+    assert module.main() == 1
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["comparison"]["output"]["new_not_fully_replaced"] == 1
+    assert report["comparison"]["counts"]["new_false_negatives"] == 0
+    report["external_sample"]["rank_range"] = [1, 2]
+    with pytest.raises(ValueError, match="same source protocol, rank slice"):
+        module.compare_baseline(report, baseline)
+
+
 def test_research_corpus_is_rejected_in_source_archive():
     check = load_script("check_distributions").check_source
     names = [

@@ -46,9 +46,10 @@ _LOOSE_ANCHORS = (
 _PATTERN_ROAD = re.compile(
     r"(?:([가-힣]{1,8}(?:특별시|광역시|특별자치도|특별자치시|도))\s*)?"
     r"((?:[가-힣]{1,8}(?:시|군|구)\s*){0,2})"
-    r"([가-힣A-Za-z0-9]{1,16}(?:대로|로|길)(?:[ \t]+[0-9]+(?:번)?길)?)"
+    r"(?:(?P<locality>[가-힣]{1,8}(?:읍|면))[ \t]+)?"
+    r"(?P<road>[가-힣A-Za-z0-9]{1,16}(?:대로|로|길)(?:[ \t]+[0-9]+(?:번)?길)?)"
     r"\s*"
-    r"([0-9]+(?:-[0-9]+)?)(?![0-9-]|(?:번)?길)"
+    r"(?P<building>[0-9]+(?:-[0-9]+)?)(?![0-9-]|(?:번)?길)"
 )
 
 # 지번 주소: 동/읍/면/리 + 번지수 (0~2 시·군·구 허용)
@@ -183,12 +184,17 @@ def detect(text: str) -> Iterator[DetectionResult]:
     for m in _PATTERN_ROAD.finditer(text):
         city = m.group(1)
         districts = (m.group(2) or "").strip()
+        locality = m.group("locality")
+        if locality and not is_legal_dong(locality):
+            continue
         # 시·도 prefix 가 있다면 *실제 한국 17개 광역지자체* 인지 검증
         if city and not is_province(city):
             continue
         # (광역+기초) 조합 검증 — 둘 다 있으면 실제 매핑인지 확인
         # 예: "경기도 강남구 ..." → 강남구는 서울 → 거부
         first_district = _first_district_of(districts)
+        if locality and first_district and not is_district(first_district):
+            continue
         if city and first_district and not is_valid_province_district(city, first_district):
             continue
         anchor = _has_anchor(text, m.start(), city, districts)
@@ -207,8 +213,9 @@ def detect(text: str) -> Iterator[DetectionResult]:
                 "format": "road_name",
                 "city": city,
                 "districts": districts,
-                "road": m.group(3),
-                "building_number": m.group(4),
+                "road": m.group("road"),
+                "building_number": m.group("building"),
+                **({"locality": locality} if locality else {}),
                 "category": CATEGORY,
             },
         )
