@@ -5,7 +5,9 @@
 
 ## [Unreleased]
 
-## [1.29.0] - 2026-12-10
+## [1.29.1] - 2026-12-10
+
+`v1.29.0`은 배포 전 CI에서 중단되어 PyPI에 게시되지 않았습니다.
 
 ### Added
 
@@ -29,6 +31,7 @@
 
 ### Fixed
 
+- CI의 MCP SDK 타입 검사가 해당 작업의 Python 버전을 사용하도록 수정했습니다.
 - 조사나 서술어가 붙은 계좌·생년월일, 읍·면이 포함된 도로명주소를 놓치는 경우를
   보강했습니다. 인명으로 잘못 가리던 존댓말 어미·직책 복합어도 줄였습니다.
 - LlamaIndex 연동이 캡션만 가리고 미처리 첨부자료를 전달하지 않도록, 이미지 노드·멀티미디어
@@ -1341,8 +1344,8 @@ Phase 9 — 실데이터 평가 + 룰 정제.
 
 전체 Phase 1~11 개발 히스토리는 git log 및 `docs/` 참조.
 
-[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.29.0...HEAD
-[1.29.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.28.0...v1.29.0
+[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.29.1...HEAD
+[1.29.1]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.28.0...v1.29.1
 [1.28.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.27.0...v1.28.0
 [1.21.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.20.1...v1.21.0
 [1.13.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.12.1...v1.13.0

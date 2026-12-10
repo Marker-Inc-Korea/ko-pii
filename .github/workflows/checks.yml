@@ -157,9 +157,11 @@ jobs:
       - run: python -m pip check
       - name: Type-check MCP SDK boundary
         if: matrix.python != '3.14'
+        env:
+          TYPECHECK_PYTHON: ${{ matrix.python }}
         run: |
           python -m pip install "mypy==1.17.1"
-          python -m mypy --follow-imports=silent src/ko_pii/integrations/mcp_server.py
+          python -m mypy --python-version "$TYPECHECK_PYTHON" --follow-imports=silent src/ko_pii/integrations/mcp_server.py
       - run: python -m pytest --import-mode=importlib -o pythonpath= -q tests/unit/integrations/test_rag_adapters.py tests/unit/integrations/test_mcp_server.py
 
   quality:
