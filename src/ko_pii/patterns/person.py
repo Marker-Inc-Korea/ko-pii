@@ -54,7 +54,11 @@ _FIELD_ITEM = re.compile(
 )
 _FLOOR_AFTER = re.compile(r"[ \t]*[0-9]+층")
 _ROOM_AFTER = re.compile(r"[ \t]*[0-9]+(?:호실|호|층)")
-_NON_PERSON_ROLE_COMPOUNDS = frozenset({"지도교수", "진료과"})
+_NON_PERSON_COMPOUNDS = frozenset({
+    "지도교수", "진료과", "원요청", "원거래", "재검토", "자동화", "상품명", "필드명",
+    "문자열", "상호명", "분류값", "목적지", "아이핀", "문단", "충돌", "전후",
+    "서류상", "정책상", "정산액", "내부망", "목록", "소송", "부본", "마감일", "시작일",
+})
 _TRAINING_CONTEXT_AFTER = re.compile(r"[ \t]+(?:이수증|종료[ \t]+후)")
 
 
@@ -631,8 +635,8 @@ def _detect_with_dict(
             # Do not split a role noun into an apparent name + title, or promote
             # a polite imperative just because a verified identifier is nearby.
             if (raw.endswith(("십시오", "십시요"))
-                    or raw in _NON_PERSON_ROLE_COMPOUNDS
-                    or stem in _NON_PERSON_ROLE_COMPOUNDS
+                    or raw in _NON_PERSON_COMPOUNDS
+                    or stem in _NON_PERSON_COMPOUNDS
                     or (stem == "연수" and _TRAINING_CONTEXT_AFTER.match(text, m.end()))):
                 continue
             # Reject any token that is a known agency (full or abbreviation),

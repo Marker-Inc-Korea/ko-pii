@@ -22,6 +22,23 @@ def load_script(name):
     return module
 
 
+def test_finance_selection_validates_offsets_and_does_not_export_raw_ids(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    module = load_script("evaluate_finance")
+    monkeypatch.setitem(module.POPULATION, "domain", 2)
+    rows = [
+        {"language": "ko", "source_dataset": "domain", "uid": uid, "source_text": "abc",
+         "privacy_mask": [{"label": "ACCOUNT_NUMBER", "start": 0, "end": 3, "value": "abc"}]}
+        for uid in ("uid-1", "uid-2")
+    ]
+    docs = module.select_documents(rows, "domain", 0, 2)
+    assert docs == module.select_documents(reversed(rows), "domain", 0, 2)
+    assert docs[0].gold.spans[0].label == "ACCOUNT" and "uid" not in docs[0].id
+    rows[0]["privacy_mask"][0]["end"] = 1
+    with pytest.raises(ValueError, match="offsets"):
+        module.select_documents(rows, "domain", 0, 2)
+
+
 def test_external_selection_is_order_independent(tmp_path):
     select_rows = load_script("evaluate_external").select_rows
     rows = [{"doc_id": f"synthetic-{n}"} for n in range(30)]

@@ -31,7 +31,7 @@ def evaluate(anonymizer, documents):
     counts = {label: Counter(tp=0, fp=0, fn=0) for label in LABELS}
     output = {label: Counter() for label in LABELS}
     times = []
-    incomplete_other = set()
+    incomplete = set()
     masked_non_gold = non_gold_chars = 0
     for doc in documents:
         text = doc.gold.text
@@ -46,8 +46,8 @@ def evaluate(anonymizer, documents):
             label, state = span["label"], span["state"]
             if label in LABELS:
                 output[label][state] += 1
-            elif state != "replaced":
-                incomplete_other.add((doc.id, label, span["start"], span["end"]))
+            if state != "replaced":
+                incomplete.add((doc.id, label, span["start"], span["end"]))
         marked = bytearray(len(text))
         for span in doc.gold.spans:
             marked[span.start:span.end] = b"\1" * (span.end - span.start)
@@ -64,7 +64,7 @@ def evaluate(anonymizer, documents):
         "masked_non_gold_per_1000": round(1000 * masked_non_gold / max(1, non_gold_chars), 2),
         "median_ms": round(statistics.median(times), 2),
         "p95_ms": round(sorted(times)[(95 * len(times) + 99) // 100 - 1], 2),
-    }, incomplete_other
+    }, incomplete
 
 
 def main():
@@ -77,7 +77,8 @@ def main():
     parser.add_argument("--rank-start", type=int, default=0)
     parser.add_argument("--threshold", type=float, help="GLiNER2 threshold (default 0.5)")
     parser.add_argument("--context-labels", nargs="+", choices=LABELS)
-    parser.add_argument("--merge-mode", choices=("enrich_primary", "role_split"), default="enrich_primary")
+    parser.add_argument("--merge-mode", choices=("enrich_primary", "role_split", "protected_split"),
+                        default="enrich_primary")
     args = parser.parse_args()
     if args.backend == "veil" and args.threshold is not None:
         parser.error("--threshold is only supported by the GLiNER2 backend")
@@ -111,11 +112,13 @@ def main():
         backend = {"gliner2_version": version("gliner2"), "threshold": threshold}
         artifact = "model.safetensors"
     list(adapter.detect("Synthetic warm-up."))
-    rules, rules_other = evaluate(Anonymizer(strategy="redact"), documents)
-    context, context_other = evaluate(
+    rules, rule_gaps = evaluate(Anonymizer(strategy="redact"), documents)
+    context, context_gaps = evaluate(
         Anonymizer(strategy="redact", secondary_detector=adapter,
                    merge_mode=args.merge_mode, role_split_labels=labels), documents,
     )
+    new = Counter(row[1] for row in context_gaps - rule_gaps)
+    resolved = Counter(row[1] for row in rule_gaps - context_gaps)
     print(json.dumps({
         "scope": "Public synthetic sample; not a production or blind evaluation",
         "dataset_revision": protocol["dataset_revision"],
@@ -130,8 +133,10 @@ def main():
         "merge_mode": args.merge_mode,
         "rules": rules,
         "context": context,
-        "new_non_context_incomplete": dict(Counter(row[1] for row in context_other - rules_other)),
-        "resolved_non_context_incomplete": dict(Counter(row[1] for row in rules_other - context_other)),
+        "new_context_incomplete": {k: v for k, v in new.items() if k in LABELS},
+        "resolved_context_incomplete": {k: v for k, v in resolved.items() if k in LABELS},
+        "new_non_context_incomplete": {k: v for k, v in new.items() if k not in LABELS},
+        "resolved_non_context_incomplete": {k: v for k, v in resolved.items() if k not in LABELS},
     }, indent=2))
 
 

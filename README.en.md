@@ -64,6 +64,13 @@ Use `ko-pii --help` for options. See [profiles](docs/POLICY_PROFILES.md) and
 [structured processing](docs/STRUCTURED_PROCESSING.md) for field-level settings.
 Detailed guides currently contain Korean explanations with executable Python/CLI examples.
 
+## Before Sending Text to an LLM
+
+Use `ko_pii.forward.prepare_messages()` to redact a batch of plain-text messages
+locally. Unresolved detections and unsupported inputs stop the batch. Explicit
+CVC, card expiry, I-PIN and CI fields are opt-in with `financial_fields=True`.
+Undetected text still passes through. See [examples and limits](docs/PRE_FORWARD.md).
+
 ## Before Deployment
 
 No guarantee of complete PII removal, legal anonymity or compliance is made.

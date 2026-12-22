@@ -23,6 +23,8 @@
 
 ## 선택적 연동
 
+- [LLM 전송 전 텍스트 검사와 선택적 금융 필드 치환](PRE_FORWARD.md)
+
 - [LangChain/LlamaIndex의 RAG 처리 경계](RAG_BOUNDARIES.md)
 - [Presidio](integration_presidio.md)
 - [MCP](integration_mcp.md)

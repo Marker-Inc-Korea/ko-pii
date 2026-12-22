@@ -185,6 +185,7 @@ def _process_single(
     ],
     *,
     veil: VeilContextAdapter | None = None,
+    veil_protect_rules: bool = False,
 ) -> FileResult:
     (
         input_path,
@@ -218,7 +219,8 @@ def _process_single(
             exclude=exclude,
             person_exclusions=person_exclusions,
             secondary_detector=veil if delegated else None,
-            merge_mode="role_split" if delegated else "union",
+            merge_mode=("protected_split" if veil_protect_rules else "role_split")
+            if delegated else "union",
             role_split_labels=delegated or None,
         )
         result = anon.process(document.text)
@@ -287,6 +289,7 @@ def process_paths(
     protected_paths: Iterable[str] = (),
     veil_model: str | Path | None = None,
     veil_threads: int = 4,
+    veil_protect_rules: bool = False,
 ) -> BatchSummary:
     """입력 파일·디렉토리·glob 들을 일괄 처리.
 
@@ -306,6 +309,8 @@ def process_paths(
         raise ValueError("workers and extraction timeout must be positive")
     if veil_model is not None and (not veil_model or workers != 1):
         raise ValueError("veil_model requires a local model directory and workers=1")
+    if type(veil_protect_rules) is not bool or (veil_protect_rules and not veil_model):
+        raise ValueError("veil_protect_rules requires veil_model and a boolean")
     if (type(veil_threads) is not int or not 1 <= veil_threads <= 32
             or (veil_model is None and veil_threads != 4)):
         raise ValueError("veil_threads requires veil_model and an integer between 1 and 32")
@@ -371,12 +376,13 @@ def process_paths(
             "name": veil.name, "labels": sorted(veil.labels),
             "model_revision": veil.model_revision, "threads": veil.threads,
             "eligible_labels": sorted(eligible_labels(veil.labels, include_values, exclude_values)),
+            **({"merge_mode": "protected_split"} if veil_protect_rules else {}),
         }
 
     if workers <= 1:
         results = []
         for i, args in enumerate(args_list):
-            r = _process_single(args, veil=veil)
+            r = _process_single(args, veil=veil, veil_protect_rules=veil_protect_rules)
             results.append(r)
             if progress:
                 _print_progress(i + 1, len(files), r)

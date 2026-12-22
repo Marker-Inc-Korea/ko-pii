@@ -76,7 +76,8 @@ _BANK_END = r"(?=\W|$|" + _BANK_PARTICLE + r"(?!\w))"
 
 # anchor 1: "계좌" 키워드가 *직전* 에 (콜론·번호 옵션 허용)
 _KEYWORD_PATTERN = re.compile(
-    r"계좌(?:\s*(?:번호|번))?(?:[은는이가인](?=[\s:=]))?"
+    r"(?P<anchor>계좌(?:\s*(?:번호|번))?|(?:이체|송금|예금)[ \t]*목적지)"
+    r"(?:[은는이가인](?=[\s:=]))?"
     + _VALUE_PREFIX + r"(?P<value>" + _NUMBER + r")"
 )
 
@@ -149,7 +150,8 @@ def detect(text: str) -> Iterator[DetectionResult]:
         yield DetectionResult(
             label=LABEL, text=raw, start=span[0], end=span[1],
             risk_level=RiskLevel.HIGH, confidence=0.9,
-            evidence=["pattern:account", "keyword:계좌"],
+            evidence=["pattern:account", "keyword:계좌" if m.group("anchor").startswith("계좌")
+                      else "keyword:transfer_destination"],
             legal_basis=LEGAL_BASIS,
             extra={"digits": digits, "length": len(digits), "category": CATEGORY},
         )

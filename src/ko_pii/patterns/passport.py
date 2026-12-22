@@ -30,6 +30,12 @@ _PATTERN = re.compile(
     r"(?![A-Za-z0-9])"
 )
 
+_FIELD = re.compile(
+    r"(?:여권(?:[ \t]*번호)?|(?<![A-Za-z])passport(?:[ \t]*(?:no\.?|number))?)"
+    r"[ \t]*(?:[:=][ \t]*)?(?P<value>[MSGODRT][ \t]?[0-9]{3}[ \t]?[A-Z0-9][ \t]?[0-9]{4})"
+    r"(?![A-Za-z0-9])", re.ASCII | re.IGNORECASE,
+)
+
 _PASSPORT_KIND: dict[str, str] = {
     "M": "general_multiple",
     "S": "general_single",
@@ -44,17 +50,27 @@ def _is_modern_number(text: str) -> bool:
     return re.fullmatch(_MODERN_FORMAT, text) is not None
 
 
-def detect(text: str) -> Iterator[DetectionResult]:
+def _numbers(text: str) -> Iterator[tuple[int, int, str]]:
     for m in _PATTERN.finditer(text):
-        prefix, number = m.group(0)[0], m.group(0)[1:]
+        yield m.start(), m.end(), m.group()
+    for m in _FIELD.finditer(text):
+        raw = m.group("value")
+        number = "".join(raw.split()).upper()
+        if raw != number and _PATTERN.fullmatch(number):
+            yield m.start("value"), m.end("value"), number
+
+
+def detect(text: str) -> Iterator[DetectionResult]:
+    for start, end, canonical in _numbers(text):
+        prefix, number = canonical[0], canonical[1:]
         # Reject all-zero serial (placeholder)
         if number == "00000000":
             continue
         yield DetectionResult(
             label=LABEL,
-            text=m.group(0),
-            start=m.start(),
-            end=m.end(),
+            text=text[start:end],
+            start=start,
+            end=end,
             risk_level=RiskLevel.CRITICAL,
             confidence=0.9,
             evidence=[

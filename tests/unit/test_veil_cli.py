@@ -9,7 +9,8 @@ from ko_pii.cli import main
 from ko_pii.core.types import DetectionResult, RiskLevel
 
 
-def test_veil_option_masks_text_and_keeps_structural_rules(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("protect", [False, True])
+def test_veil_option_masks_text_and_keeps_structural_rules(tmp_path, monkeypatch, capsys, protect):
     from ko_pii.integrations import veil_context
 
     source = "온라인 문의 담당 라미소 010-2345-6789"
@@ -36,6 +37,7 @@ def test_veil_option_masks_text_and_keeps_structural_rules(tmp_path, monkeypatch
 
     monkeypatch.setattr(veil_context, "VeilContextAdapter", Detector)
     assert main(["-", "--veil-model", str(tmp_path), "--veil-threads", "8",
+                 *(["--veil-protect-rules"] if protect else []),
                  "--strategy", "redact", "--json-summary"]) == 0
     captured = capsys.readouterr()
     assert prepared == [tmp_path]
@@ -45,7 +47,14 @@ def test_veil_option_masks_text_and_keeps_structural_rules(tmp_path, monkeypatch
         "eligible_labels": ["ADDRESS", "PERSON"],
         "model_revision": veil_context.MODEL_REVISION,
         "threads": 8,
+        **({"merge_mode": "protected_split"} if protect else {}),
     }
+
+
+def test_veil_protection_requires_a_model():
+    with pytest.raises(SystemExit) as exc:
+        main(["-", "--veil-protect-rules"])
+    assert exc.value.code == 2
 
 
 def test_invalid_veil_setup_does_not_produce_output_or_create_vault(tmp_path, monkeypatch, capsys):

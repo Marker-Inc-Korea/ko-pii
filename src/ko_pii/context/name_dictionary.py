@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ko_pii.context.name_syllables import name_shape_bonus
+
 
 @dataclass
 class NameRecord:
@@ -53,9 +55,15 @@ class NameDictionary:
         rec = self._names.get(name)
         if rec is None:
             return 0.0
-        # Already-confirmed names get a strong boost when scoring later
-        # candidates. Capped so a single weak occurrence cannot escalate
-        # the doc-level score.
+        # A surname-like prefix and a particle are common in business nouns.
+        # Repetition alone must not promote those weak guesses into BLOCK.
+        if rec.confidence < 0.70 and not name_shape_bonus(name) and not any(
+            e.startswith(("pos:field_label(", "pos:title(", "pos:name_role(",
+                          "pos:age_gender_after(", "pos:embedded_title("))
+            or e == "pos:name_final_syllable"
+            for e in rec.evidence
+        ):
+            return 0.0
         return min(0.4, rec.confidence)
 
     def known(self, name: str) -> bool:

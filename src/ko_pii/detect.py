@@ -62,7 +62,7 @@ _DETECTOR_LABELS = {
 # Leave mixed recognizers (e.g. IPv6, PERSON, and loose ADDRESS) unfiltered.
 _REQUIRE_DECIMAL = frozenset(module.detect for module in (
     rrn, frn, business_reg, corp_reg, driver_license, passport, card,
-    medical_insurance, pnu, fax, phone, postal_code, vehicle, account, birth,
+    medical_insurance, pnu, fax, postal_code, vehicle, account, birth,
 ))
 _DECIMAL = re.compile(r"\d")
 

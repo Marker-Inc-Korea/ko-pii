@@ -156,6 +156,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--veil-threads", type=int, metavar="N",
                    help="Veil CPU threads, 1-32 (default with --veil-model: 4).")
+    p.add_argument("--veil-protect-rules", action="store_true",
+                   help="Keep rule-based BLOCK candidates even for labels delegated to Veil.")
     p.add_argument(
         "--privacy-filter-device",
         default=None,
@@ -446,6 +448,7 @@ def _run_batch(args: argparse.Namespace) -> int:
         protected_paths=([args.person_exclusions_file] if args.person_exclusions_file else []),
         veil_model=args.veil_model,
         veil_threads=args.veil_threads or 4,
+        veil_protect_rules=args.veil_protect_rules,
     )
     if args.json_summary:
         import dataclasses
@@ -505,7 +508,8 @@ def _run_single(
             include=include,
             exclude=exclude,
             secondary_detector=secondary,
-            merge_mode="role_split" if delegated else args.merge_mode,
+            merge_mode=("protected_split" if args.veil_protect_rules else "role_split")
+            if delegated else args.merge_mode,
             role_split_labels=delegated or None,
             person_exclusions=_load_person_exclusions(args.person_exclusions_file),
             strategies=args._strategies,
@@ -560,6 +564,7 @@ def _run_single(
                 "eligible_labels": sorted(delegated or ()),
                 "model_revision": args._veil_detector.model_revision,
                 "threads": args._veil_detector.threads,
+                **({"merge_mode": "protected_split"} if args.veil_protect_rules else {}),
             }
         if audit:
             try:
@@ -655,6 +660,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.input is None:
         parser.error("input is required (or use --labels to list categories)")
 
+    if args.veil_protect_rules and not args.veil_model:
+        parser.error("--veil-protect-rules requires --veil-model")
     if args.veil_threads is not None and (not args.veil_model or not 1 <= args.veil_threads <= 32):
         parser.error("--veil-threads requires --veil-model and an integer between 1 and 32")
     if args.veil_model is not None:

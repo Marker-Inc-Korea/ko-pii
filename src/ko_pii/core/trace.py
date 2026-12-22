@@ -9,6 +9,7 @@ from ko_pii.labels import ALL_LABELS
 
 RULE_IDS = frozenset({f"ko-pii.{label.lower()}.v1" for label in ALL_LABELS} | {"field.asserted.v1"})
 SUBRULE_IDS = frozenset({"email.ascii.v1", "email.korean_domain.v1", "email.obfuscated.v1",
+                         "email.korean_local.v1",
                           "protection.overlap-remainder.v1"})
 
 

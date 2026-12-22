@@ -102,6 +102,11 @@ _PATTERN_BLDG = re.compile(
     r'|(?:\s+|\s*,\s*)[가-힣A-Za-z0-9]*(?:' + _BLDG_SUFFIX + r')'
 )
 
+_COMPLEX_UNIT = re.compile(
+    r"(?<![가-힣A-Za-z0-9])[가-힣A-Za-z0-9]{1,24}(?:아파트|오피스텔|빌라|맨션)"
+    r"[ \t]*[0-9]{1,4}동[ \t]*[0-9]{1,5}호(?:실)?(?=" + UNIT_TAIL + ")"
+)
+
 # 대화체 단독 주소 — 시군구 또는 동 (번지 옵션), 광역 없음
 # 강한 anchor keyword 25자 윈도우 내 필수.
 _PATTERN_LOOSE = re.compile(
@@ -263,6 +268,18 @@ def detect(text: str) -> Iterator[DetectionResult]:
         seen.add((det.start, det.end))
         occupied.add(det.start, det.end)
         yield det
+
+    # A building name alone is ambiguous; require both building and unit numbers.
+    occupied = ForwardIntervalIndex(seen)
+    for m in _COMPLEX_UNIT.finditer(text):
+        if occupied.overlaps(*m.span()):
+            continue
+        seen.add(m.span())
+        yield DetectionResult(
+            LABEL, m.group(), m.start(), m.end(), RiskLevel.MEDIUM, 0.85,
+            evidence=["pattern:address_complex_unit"], legal_basis=LEGAL_BASIS,
+            extra={"format": "complex_unit", "category": CATEGORY},
+        )
 
     # 3) 대화체 단독 주소 — 시군구 또는 동, 강한 keyword anchor 필요
     from ko_pii.dictionaries.districts import ALL_DISTRICTS

@@ -54,7 +54,7 @@ def _mask_phone(text: str) -> str:
     digits = re.sub(r"\D", "", text)
     if len(digits) < 7:
         return MASK * len(text)
-    has_plus = text.startswith("+")
+    has_plus = text.startswith(("+", "(+82)"))
     if "-" in text:
         sep = "-"
     elif "." in text:

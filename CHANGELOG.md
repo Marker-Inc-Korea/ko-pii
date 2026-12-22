@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## [1.31.0] - 2026-12-22
+
+### Added
+
+- [전송 전 검사](docs/PRE_FORWARD.md): 텍스트 메시지를 로컬에서 일괄 검사하고,
+  명시적 CVC·카드 유효기간·아이핀·CI 필드를 선택적으로 치환합니다.
+- 모델에 위임한 라벨에서도 규칙 기반 차단 후보를 보존하는 `protected_split`과
+  Veil CLI의 `--veil-protect-rules`를 추가했습니다. 기존 기본값은 유지합니다.
+- [외부 회귀 검사](research/RECHECK_1_31_0.md)에 BC Card 한국어 검증 표본과
+  모델 결합 시 기존에 가려졌던 성명·주소가 남는지 확인하는 집계를 추가했습니다.
+
+### Fixed
+
+- 한글이 포함된 이메일, 한글로 읽은 휴대전화 번호, (+82) 표기, 명시적인 여권
+  필드의 소문자·공백, 이체 목적지 계좌와 단독 아파트 동호수 처리를 보완했습니다.
+- 업무 용어와 일부 약한 반복 후보를 성명으로 과잉 치환하는 경우를 줄였습니다.
+
 ## [1.30.1] - 2026-12-22
 
 ### Changed
@@ -1369,7 +1386,8 @@ Phase 9 — 실데이터 평가 + 룰 정제.
 
 전체 Phase 1~11 개발 히스토리는 git log 및 `docs/` 참조.
 
-[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.30.1...HEAD
+[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.31.0...HEAD
+[1.31.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.30.1...v1.31.0
 [1.30.1]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.30.0...v1.30.1
 [1.30.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.29.1...v1.30.0
 [1.29.1]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.28.0...v1.29.1

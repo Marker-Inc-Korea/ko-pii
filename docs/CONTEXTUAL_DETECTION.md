@@ -119,6 +119,21 @@ For the perturbations, put the pinned dataset's `data/splits/track_c/…_test.js
 files under the cache directory with their original paths. Use
 `--track spacing_noise` or `--track josa_variation` with `--count 150`.
 
+### Retain rule blocks when delegating
+
+Veil still defaults to `role_split`. To retain rule candidates that the current
+policy would block even when the model misses them, use
+`ko-pii input.txt --veil-model ./veil --veil-protect-rules --strategy redact`.
+The flag works for single inputs and single-worker batches. In Python, use
+`merge_mode="protected_split", role_split_labels=detector.labels` with the same
+secondary detector. For `process_paths`, set `veil_protect_rules=True`.
+
+This is not a vote between detectors. Nondelegated labels remain rule-only.
+Overlap resolution still applies; use full replacement such as `redact` for
+coverage, not partial masking. Rule false positives can return. On a
+[200-document diagnostic sample](../research/RECHECK_1_31_0.md) this avoided
+four new incomplete replacements but added 81 strict false positives.
+
 ## Alternative: GLiNER2
 
 Use the current source checkout, and obtain a trusted complete GLiNER2 safetensors

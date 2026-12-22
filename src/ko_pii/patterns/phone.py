@@ -27,7 +27,14 @@ CATEGORY = "일반개인정보"
 
 # International prefix: +82, 0082, or 82- (less common). The body strips the
 # leading 0 of the area code per ITU-T E.123 conventions.
-_INTL_PREFIX = r"(?:\+82|0082|82)[-.\s]?(?:\(0\)[-.\s]?)?"
+_INTL_PREFIX = r"(?:\(\+82\)|\+82|0082|82)[-.\s]?(?:\(0\)[-.\s]?)?"
+
+_SPOKEN_DIGITS = str.maketrans("공영일이삼사오육칠팔구", "00123456789")
+_SPOKEN_MOBILE = re.compile(
+    r"(?<![0-9공영일이삼사오육칠팔구])([공영]일[공영일육칠팔구])"
+    r"[- \t]?[공영일이삼사오육칠팔구]{3,4}[- \t]?[공영일이삼사오육칠팔구]{4}"
+    r"(?![0-9공영일이삼사오육칠팔구])"
+)
 
 _MOBILE = re.compile(
     r"(?<![0-9+])"
@@ -124,8 +131,11 @@ _REPRESENTATIVE = re.compile(
 
 
 def _emit(m: re.Match[str], phone_type: str, international: bool = False) -> DetectionResult:
-    digits = re.sub(r"\D", "", m.group(0))
+    spoken = m.re is _SPOKEN_MOBILE
+    digits = re.sub(r"\D", "", m.group().translate(_SPOKEN_DIGITS) if spoken else m.group())
     ev = ["pattern:phone", f"type:{phone_type}"]
+    if spoken:
+        ev.append("format:spoken_mobile")
     if international:
         ev.append("intl:+82")
     # 위험도 분기 — 휴대전화는 개인 직통 (HIGH), 유선/VoIP 는 가입자 추적
@@ -142,7 +152,7 @@ def _emit(m: re.Match[str], phone_type: str, international: bool = False) -> Det
         legal_basis=LEGAL_BASIS,
         extra={
             "type": phone_type,
-            "prefix": m.group(1),
+            "prefix": digits[:3] if spoken else m.group(1),
             "digits_only": digits,
             "international": international,
             "category": CATEGORY,
@@ -162,6 +172,11 @@ def detect(text: str) -> Iterator[DetectionResult]:
     # Preserve pattern priority and emission order, not risk-based priority:
     # parenthesized/international forms must own their domestic-looking core.
     candidates: list[DetectionResult] = []
+    if "공일" in text or "영일" in text:
+        candidates.extend(_emit(m, "mobile") for m in _SPOKEN_MOBILE.finditer(text))
+    if not any(ch.isdecimal() for ch in text):
+        yield from candidates
+        return
     for pattern, international in (
         (_PAREN_AREA, False), (_MOBILE_INTL, True), (_SEOUL_INTL, True),
         (_REGIONAL_INTL, True), (_MOBILE, False), (_REGIONAL, False),

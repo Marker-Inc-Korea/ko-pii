@@ -20,16 +20,16 @@ LEGAL_BASIS = "개인정보보호법 제2조"
 CATEGORY = "일반개인정보"
 
 _PATTERN = re.compile(
-    r"(?<![A-Za-z0-9._%+\-])"
-    r"([A-Za-z0-9._%+\-]+@[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)+)"
+    r"(?<![A-Za-z0-9._%+\-가-힣])"
+    r"([A-Za-z0-9._%+\-가-힣]+@[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)+)"
     r"(?![A-Za-z0-9])"
 )
 
-# Korean IDN labels with an ASCII final label. Unicode local parts and Unicode
-# TLDs are outside this subset: particles make their boundaries ambiguous.
+# Hangul syllables are supported before @ and in IDN labels. Keep the final
+# label ASCII: otherwise trailing Korean particles have ambiguous boundaries.
 _IDN_LABEL = r"[A-Za-z0-9가-힣](?:[A-Za-z0-9가-힣\-]*[A-Za-z0-9가-힣])?"
 _IDN_PATTERN = re.compile(
-    r"(?<![A-Za-z0-9._%+\-가-힣])([A-Za-z0-9._%+\-]+@"
+    r"(?<![A-Za-z0-9._%+\-가-힣])([A-Za-z0-9._%+\-가-힣]+@"
     + _IDN_LABEL + r"(?:\." + _IDN_LABEL + r")*\.[A-Za-z]{2,63})(?![A-Za-z0-9\-])"
 )
 
@@ -64,13 +64,13 @@ def _split_literal_email(value: str) -> tuple[str, str] | None:
 #     때만 매치 → 'admin@host'(점 없음)·'10 . 5'(라벨 아님)는 미해당.
 _OBF_AT = r"(?:@|\[[ \t]*at[ \t]*\]|\([ \t]*at[ \t]*\))"
 _OBF_DOT = r"(?:\.|\[[ \t]*dot[ \t]*\]|\([ \t]*dot[ \t]*\))"
-_OBF_LOCAL = r"[A-Za-z0-9._%+\-]+"
+_OBF_LOCAL = r"[A-Za-z0-9._%+\-가-힣]+"
 _OBF_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?"
 
 
 def _obfuscated_pattern(local: str) -> re.Pattern[str]:
     return re.compile(
-        r"(?<![A-Za-z0-9._%+\-@])" + local
+        r"(?<![A-Za-z0-9._%+\-가-힣@])" + local
         + r"[ \t]*" + _OBF_AT + r"[ \t]*" + _OBF_LABEL
         + r"(?:[ \t]*" + _OBF_DOT + r"[ \t]*" + _OBF_LABEL + r")+"
         r"(?![A-Za-z0-9])", re.IGNORECASE,
@@ -99,13 +99,13 @@ def _obfuscated_matches(text: str, *, allow_spaced_local: bool = False) -> Itera
             start -= 1
         # A preceding prose word is not part of the local part by default.
         allowed = _LOCAL_CHARS | {" ", "\t"} if allow_spaced_local else _LOCAL_CHARS
-        while start > cursor and text[start - 1] in allowed:
+        while start > cursor and (text[start - 1] in allowed or "가" <= text[start - 1] <= "힣"):
             start -= 1
         while start < at.start() and text[start] in " \t":
             start += 1
         # The original lookbehind forbids starting directly after another @.
-        if start > 0 and text[start - 1] in _LOCAL_CHARS | {"@"}:
-            while start < at.start() and text[start] in _LOCAL_CHARS:
+        if start > 0 and (text[start - 1] in _LOCAL_CHARS | {"@"} or "가" <= text[start - 1] <= "힣"):
+            while start < at.start() and (text[start] in _LOCAL_CHARS or "가" <= text[start] <= "힣"):
                 start += 1
             while start < at.start() and text[start] in " \t":
                 start += 1
@@ -161,7 +161,7 @@ def detect(text: str, *, allow_spaced_local: bool = False) -> Iterator[Detection
             risk_level=RiskLevel.MEDIUM,
             confidence=1.0,
             evidence=["pattern:email"],
-            subrule_id="email.ascii.v1",
+            subrule_id="email.ascii.v1" if local.isascii() else "email.korean_local.v1",
             legal_basis=LEGAL_BASIS,
             extra={
                 "value": value,

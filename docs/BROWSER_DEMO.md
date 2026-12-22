@@ -26,7 +26,7 @@ mkdir -p /tmp/ko-pii-demo-assets
 curl -fL https://registry.npmjs.org/pyodide/-/pyodide-314.0.8.tgz -o /tmp/ko-pii-demo-assets/pyodide.tgz
 curl -fL https://raw.githubusercontent.com/pyodide/pyodide/314.0.8/LICENSE -o /tmp/ko-pii-demo-assets/PYODIDE-LICENSE.txt
 curl -fL https://raw.githubusercontent.com/python/cpython/v3.14.2/LICENSE -o /tmp/ko-pii-demo-assets/PYTHON-LICENSE.txt
-python scripts/build_browser_demo.py --wheel dist/ko_pii-1.30.0-py3-none-any.whl \
+python scripts/build_browser_demo.py --wheel dist/ko_pii-1.31.0-py3-none-any.whl \
   --runtime /tmp/ko-pii-demo-assets/pyodide.tgz --licenses /tmp/ko-pii-demo-assets \
   --output /tmp/ko-pii-browser
 python -m http.server 8787 --bind 127.0.0.1 --directory /tmp/ko-pii-browser

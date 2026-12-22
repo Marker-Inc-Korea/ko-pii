@@ -125,8 +125,12 @@ def main() -> int:
     }
     report["protocol_sha256"] = sha256(PROTOCOL)
     report["runner_sha256"] = sha256(Path(__file__))
-    report["python"] = platform.python_version()
     report["adapter"] = adapter
+    return save_report(report, args)
+
+
+def save_report(report: dict, args: argparse.Namespace) -> int:
+    report["python"] = platform.python_version()
     delta = None
     if args.baseline:
         report["comparison"] = compare_baseline(report, args.baseline)

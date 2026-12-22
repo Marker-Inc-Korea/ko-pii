@@ -64,6 +64,13 @@ ko-pii examples/request.json --format json --policy examples/policy.json --outpu
 명령 사용법은 `ko-pii --help`, 상세한 설정은 [정책 안내](docs/POLICY_PROFILES.md)를
 참고하세요. JSON 처리와 필드 규칙은 [구조화 처리](docs/STRUCTURED_PROCESSING.md)에 있습니다.
 
+## LLM에 보내기 전
+
+`ko_pii.forward.prepare_messages()`로 텍스트 메시지를 로컬에서 먼저 가릴 수 있습니다.
+판단이 보류된 탐지 항목이나 지원하지 않는 입력이 있으면 전체 요청을 중단합니다.
+명시적인 CVC·카드 유효기간·아이핀·CI 필드는 `financial_fields=True`일 때만 추가로
+가립니다. [전송 전 검사 예제와 한계](docs/PRE_FORWARD.md)를 확인하세요. 미탐은 남을 수 있습니다.
+
 ## 도입 전에 확인할 것
 
 이 라이브러리는 모든 개인정보의 제거, 법적 익명성 또는 규정 준수를 보장하지 않습니다.

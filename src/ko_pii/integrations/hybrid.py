@@ -6,6 +6,7 @@
 - ``CROSS_VALIDATION``: 일치 시 보강, secondary 단독 결과는 신뢰도 감점 후 모드 정책 적용
 - ``ENRICH_PRIMARY``: primary 우선, secondary 가 *놓친 영역* 만 보강 (Method C)
 - ``FALLBACK_SECONDARY``: primary 의 REVIEW 만 secondary 에 위임 (Method D)
+- ``PROTECTED_SPLIT``: 위임한 라벨도 현재 정책이 차단하는 룰 후보는 유지.
 - ``ROLE_SPLIT``: **역할 분담** — 퍼지 카테고리(이름·주소·직책 등)는 secondary(ML)가
   *교체* 담당, 나머지(결정적 ID 등)는 primary(룰)만 담당 (Method E).
   ``docs/HYBRID_NER.md`` 에 평가된 하이브리드 구성이 이 모드다. 특정 평가셋의
@@ -36,6 +37,7 @@ class MergeMode(str, Enum):
     ENRICH_PRIMARY = "enrich_primary"
     FALLBACK_SECONDARY = "fallback_secondary"
     ROLE_SPLIT = "role_split"
+    PROTECTED_SPLIT = "protected_split"
 
 
 #: ROLE_SPLIT 기본 위임 라벨 — secondary(ML)가 교체 담당하는 퍼지 카테고리.
@@ -133,14 +135,17 @@ def _merge_candidates(
     primary_list = list(primary)
     secondary_list = list(secondary)
 
-    if mode == MergeMode.ROLE_SPLIT:
-        # 역할 분담 — 위임 라벨은 secondary 로 *교체*(primary 의 해당 라벨 폐기),
-        # 나머지 라벨은 primary 만. 합산(union)이 아니라 교체라는 점이 핵심:
-        # 약한 쪽의 FP 가 강한 쪽의 검출을 오염시키지 않는다.
+    if mode in (MergeMode.ROLE_SPLIT, MergeMode.PROTECTED_SPLIT):
+        # Keep nondelegated labels rule-only. The protected variant also
+        # retains rule BLOCKs that a delegated detector would have dropped.
         delegated = (validated_labels if validated_labels is not None
                      else DEFAULT_ROLE_SPLIT_LABELS)
+        block_policy = policy or policy_for(ProcessingMode.STRICT)
         out: list[DetectionResult] = [
-            p for p in primary_list if p.label not in delegated
+            p for p in primary_list if p.label not in delegated or (
+                mode == MergeMode.PROTECTED_SPLIT
+                and block_policy.decide(p.risk_level, p.confidence) == Action.BLOCK
+            )
         ]
         out += [s for s in secondary_list if s.label in delegated]
         return out
