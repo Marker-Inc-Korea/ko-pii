@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [1.30.0] - 2026-12-22
+
+### Added
+
+- 동일 Python wheel을 사용하는 [브라우저 텍스트 데모](docs/BROWSER_DEMO.md)를 추가했습니다.
+  초기 런타임 로드 후에는 네트워크 없이 실행할 수 있고 원문이 없는 피드백 양식을 제공합니다.
+- `--veil-model`이 JSON과 JSONL의 문자열 값 처리도 지원합니다. 명시 필드 정책은
+  유지하며 구조화 입력의 키는 탐지하지 않습니다.
+- 별도 TypeScript 포트와 출력·좌표를 비교하는 [합성 계약 사례와 도구](docs/INTEROPERABILITY.md)를 추가했습니다.
+
+### Fixed
+
+- 계좌번호 뒤의 목적격 조사, 명시적 생년월일의 한 자리 연도 표기, 금융·보험 분야의
+  명시적 이름 필드를 보강했습니다. 외부 표본에서 새 미치환과 오탐을 함께 검사했습니다.
+- CLI에서 위임 라벨을 전혀 요청하지 않았을 때는 Veil 설정 확인 후 불필요한 추론을 생략합니다.
+  일반 secondary detector 검증 계약은 유지합니다.
+- 검토한 Actions 의존성 핀을 업데이트했습니다 ([#8](https://github.com/Marker-Inc-Korea/ko-pii/pull/8),
+  [#9](https://github.com/Marker-Inc-Korea/ko-pii/pull/9), [#6](https://github.com/Marker-Inc-Korea/ko-pii/pull/6)).
+
 ## [1.29.1] - 2026-12-10
 
 `v1.29.0`은 배포 전 CI에서 중단되어 PyPI에 게시되지 않았습니다.
@@ -1344,7 +1363,8 @@ Phase 9 — 실데이터 평가 + 룰 정제.
 
 전체 Phase 1~11 개발 히스토리는 git log 및 `docs/` 참조.
 
-[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.29.1...HEAD
+[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.30.0...HEAD
+[1.30.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.29.1...v1.30.0
 [1.29.1]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.28.0...v1.29.1
 [1.28.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.27.0...v1.28.0
 [1.21.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.20.1...v1.21.0

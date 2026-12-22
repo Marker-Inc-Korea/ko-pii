@@ -1,10 +1,14 @@
 # ko-pii
 
-[한국어](README.md) · [PyPI](https://pypi.org/project/ko-pii/) · [Changelog](CHANGELOG.md)
+[한국어](README.md) · [PyPI](https://pypi.org/project/ko-pii/) · [Browser demo](https://huggingface.co/spaces/modak000/ko-pii-demo) · [Changelog](CHANGELOG.md)
 
 Detect and pseudonymize personal information in Korean text.
 The core uses rules, dictionaries and format validation, with no model download or external API.
 Python 3.10+, MIT-licensed code, zero core runtime dependencies.
+
+The [browser demo](docs/BROWSER_DEMO.md) runs the same Python engine without
+sending input text to a server. It is a text-only playground; use Python
+or the CLI for model inference and file extraction.
 
 ## Quick Start
 
@@ -84,10 +88,14 @@ conditions, not the current release or a customer's environment.
 | Custom rules and traces | [Extensions](docs/SCOPED_RULES_AND_TRACE.md) |
 | Domain evaluation and regression comparison | [Evaluation](docs/DOMAIN_EVALUATION.md) |
 | Optional local contextual detection (experimental) | [Model integrations and evaluation](docs/CONTEXTUAL_DETECTION.md) |
+| Browser demo and independent TypeScript port | [Interoperability](docs/INTEROPERABILITY.md) |
 | Codex and Claude integrations | [Redaction-only MCP setup](docs/integration_mcp.md) |
 | API, CLI and storage compatibility | [Compatibility policy](docs/COMPATIBILITY.md) |
 | Development and release checks | [Contributing](CONTRIBUTING.md) |
 | Private vulnerability reports | [Security policy](SECURITY.md) |
+
+Report reproducible false positives and misses using [synthetic examples](https://github.com/Marker-Inc-Korea/ko-pii/issues/new/choose).
+The demo can draft feedback without including input or output text.
 
 ## Maintenance Boundaries
 

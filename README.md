@@ -1,10 +1,13 @@
 # ko-pii
 
-[English](README.en.md) · [PyPI](https://pypi.org/project/ko-pii/) · [변경 이력](CHANGELOG.md)
+[English](README.en.md) · [PyPI](https://pypi.org/project/ko-pii/) · [브라우저 데모](https://huggingface.co/spaces/modak000/ko-pii-demo) · [변경 이력](CHANGELOG.md)
 
 한국어 텍스트의 개인정보를 탐지하고 가명화하는 Python 라이브러리입니다.
 코어는 모델 다운로드나 외부 API 없이 규칙·사전·형식 검증으로 동작합니다.
 Python 3.10 이상, 코드 MIT 라이선스, 코어 런타임 의존성 없음.
+
+[브라우저 데모](docs/BROWSER_DEMO.md)는 동일한 Python 엔진으로 원문을 서버에 전송하지
+않고 처리합니다. 설치 없는 텍스트 검사용이며, 모델 연동과 파일 파서는 CLI/Python에서 사용하세요.
 
 ## 먼저 사용하기
 
@@ -81,11 +84,15 @@ ko-pii examples/request.json --format json --policy examples/policy.json --outpu
 | Vault·키·권한 경계 | [Vault 보안](docs/VAULT_SECURITY.md) |
 | 사용자 규칙·추적 | [확장과 설명](docs/SCOPED_RULES_AND_TRACE.md) |
 | 선택적 문맥 탐지 (실험) | [로컬 모델 연동과 비교](docs/CONTEXTUAL_DETECTION.md) |
+| 브라우저·별도 TypeScript 포트 | [호환 범위](docs/INTEROPERABILITY.md) |
 | Codex·Claude 연결 | [MCP 마스킹 전용 설정](docs/integration_mcp.md) |
 | 도메인 검증·회귀 비교 | [평가](docs/DOMAIN_EVALUATION.md) |
 | API·CLI·저장 형식 호환성 | [호환성 정책](docs/COMPATIBILITY.md) |
 | 개발·배포 검사 | [기여 안내](CONTRIBUTING.md) |
 | 취약점 비공개 보고 | [보안 정책](SECURITY.md) |
+
+오탐·미탐은 [합성 최소 재현 사례](https://github.com/Marker-Inc-Korea/ko-pii/issues/new/choose)로
+알려주세요. 데모에서 원문을 포함하지 않는 피드백 양식을 만들 수 있습니다.
 
 ## 개발 상태와 자료 구분
 

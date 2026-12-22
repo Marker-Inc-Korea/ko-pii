@@ -96,7 +96,7 @@ _BANK_AFTER_PATTERN = re.compile(
 )
 _ACCOUNT_AFTER_PATTERN = re.compile(
     r"(?<![\w-])(?<!- )(?P<value>" + _NUMBER + r")"
-    r"[은는이가]?[ \t]+계좌(?:로|에서)(?!\w)"
+    r"[은는이가을를]?[ \t]+계좌(?:로|에서)(?!\w)"
 )
 
 

@@ -152,7 +152,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--veil-model", metavar="DIRECTORY",
-        help="Use a verified local Veil INT8 model for PERSON and ADDRESS in text or single-worker batch mode.",
+        help="Use a verified local Veil INT8 model for PERSON and ADDRESS in text, JSON/JSONL or single-worker batch mode.",
     )
     p.add_argument("--veil-threads", type=int, metavar="N",
                    help="Veil CPU threads, 1-32 (default with --veil-model: 4).")
@@ -487,6 +487,13 @@ def _run_single(
     args._stage = "processing"
     try:
         secondary = args._veil_detector
+        include, exclude = _split_csv(args.include), _split_csv(args.exclude)
+        delegated = None
+        if secondary is not None:
+            from ko_pii.integrations.veil_context import eligible_labels
+            delegated = eligible_labels(secondary.labels, include, exclude)
+            if not delegated:
+                secondary = None
         if args.with_privacy_filter:
             from ko_pii.integrations import get_privacy_filter_adapter
             secondary = get_privacy_filter_adapter(device=args.privacy_filter_device)
@@ -495,11 +502,11 @@ def _run_single(
             mode=ProcessingMode(args.mode),
             strategy=args.strategy,
             vault=vault,
-            include=_split_csv(args.include),
-            exclude=_split_csv(args.exclude),
+            include=include,
+            exclude=exclude,
             secondary_detector=secondary,
-            merge_mode="role_split" if args._veil_detector is not None else args.merge_mode,
-            role_split_labels=args._veil_detector.labels if args._veil_detector is not None else None,
+            merge_mode="role_split" if delegated else args.merge_mode,
+            role_split_labels=delegated or None,
             person_exclusions=_load_person_exclusions(args.person_exclusions_file),
             strategies=args._strategies,
             trace_limit=args.trace_limit,
@@ -517,19 +524,15 @@ def _run_single(
             output_text = result.text
             active_vault = result.vault
             summary = dict(result.summary)
-            if args._veil_detector is not None:
-                summary["context_detector"] = {
-                    "name": args._veil_detector.name,
-                    "labels": sorted(args._veil_detector.labels),
-                    "model_revision": args._veil_detector.model_revision,
-                    "threads": args._veil_detector.threads,
-                }
             detection_count = len(result.detections)
             if args.explain:
                 explanation = explain(result, include_trace=bool(args.trace_limit))
         else:
             from ko_pii.structured import StructuredLimits, anonymize_json, anonymize_jsonl, loads_json
             limits = StructuredLimits(max_chars=args.max_text_chars)
+            if args._veil_detector is not None:
+                from dataclasses import replace
+                limits = replace(limits, max_string_chars=args._veil_detector.max_text_chars)
             if args.format == "json":
                 documents = [anonymize_json(loads_json(text, limits=limits), anonymizer=anon,
                                             field_labels=args._field_labels, limits=limits, field_rules=args._field_rules,
@@ -550,6 +553,14 @@ def _run_single(
             if args.explain:
                 explanation = {"schema_version": 1,
                                "documents": [doc.report(include_trace=bool(args.trace_limit)) for doc in documents]}
+        if args._veil_detector is not None:
+            summary["context_detector"] = {
+                "name": args._veil_detector.name,
+                "labels": sorted(args._veil_detector.labels),
+                "eligible_labels": sorted(delegated or ()),
+                "model_revision": args._veil_detector.model_revision,
+                "threads": args._veil_detector.threads,
+            }
         if audit:
             try:
                 audit.record_anonymize(
@@ -647,8 +658,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.veil_threads is not None and (not args.veil_model or not 1 <= args.veil_threads <= 32):
         parser.error("--veil-threads requires --veil-model and an integer between 1 and 32")
     if args.veil_model is not None:
-        if not args.veil_model or args.format != "text" or args.policy is not None:
-            parser.error("--veil-model requires a local directory and text mode without --policy")
+        if not args.veil_model or args.policy is not None:
+            parser.error("--veil-model requires a local directory and cannot be combined with --policy")
         if args.batch and args.workers != 1:
             parser.error("--veil-model requires --workers 1 in batch mode")
         if args.with_privacy_filter or args.privacy_filter_device is not None or args.merge_mode is not None:
@@ -750,7 +761,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             args._stage = "model_setup"
             try:
                 model = VeilContextAdapter(args.veil_model, threads=args.veil_threads or 4)
-                if len(text) > model.max_text_chars:
+                if args.format == "text" and len(text) > model.max_text_chars:
                     raise BoundedReadError("veil_input_too_large", "Veil supports up to 32,768 characters")
                 model.prepare()
                 args._veil_detector = model

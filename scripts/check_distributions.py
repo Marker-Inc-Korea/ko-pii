@@ -17,6 +17,11 @@ def check_source(names: list[str]) -> None:
         "examples/request.json", "scripts/check_examples.py",
         "scripts/release_bundle.py", ".github/workflows/checks.yml",
         "tests/contracts/fixtures/1.22.0.json",
+        "tests/contracts/fixtures/interop_cases.json", "demo/browser/engine.py",
+        "demo/browser/index.html", "demo/browser/worker.js", "demo/browser/app.js",
+        "demo/browser/style.css", "demo/browser/THIRD_PARTY.md",
+        "scripts/build_browser_demo.py", "scripts/check_browser_demo.cjs",
+        "scripts/compare_typescript.py", "scripts/typescript_probe.mjs",
     }
     if not required <= relative:
         raise ValueError("source archive is missing documentation/test assets")

@@ -26,6 +26,16 @@ _OVERLAP = 128
 _MAX_CHARS = 32_768
 
 
+def eligible_labels(
+    labels: Iterable[str], include: Iterable[str] | None, exclude: Iterable[str] | None,
+) -> frozenset[str]:
+    """Compute the CLI's model scope before passing an adapter to Anonymizer."""
+    selected = frozenset(labels)
+    if include is not None:
+        selected = selected.intersection(include)
+    return selected.difference(exclude or ())
+
+
 def _verify_artifacts(directory: Path) -> None:
     for name, (size, expected) in _FILES.items():
         path = directory / name

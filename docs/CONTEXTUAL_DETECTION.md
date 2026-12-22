@@ -31,16 +31,29 @@ You can also use the CLI without writing Python:
 ```bash
 ko-pii input.txt --veil-model ./veil-model --strategy redact -o masked.txt
 ko-pii documents/ --batch --recursive --veil-model ./veil-model --strategy redact --output-dir masked/
+ko-pii requests.jsonl --format jsonl --veil-model ./veil-model --strategy redact -o masked.jsonl
 ```
 
-Use `-` instead of the single input file to read stdin. Structured JSON/JSONL
-modes, policy files, and conflicting model flags are not supported. Batch mode
+Use `-` instead of the single input file to read stdin. JSON/JSONL mode
+reuses one model across values; explicit field labels are still asserted
+without model inference. Each string, including object keys in structural
+validation, is limited to 32,768 characters. Keys are not screened for PII.
+Invalid input or failed inference does not write output or save the Vault.
+Policy files and conflicting model flags cannot be combined with Veil. Batch mode
 loads the model once with `--workers 1` (the default) and keeps token state
 separate for each file. There is no output if model setup fails. Files with
 more than 32,768 extracted characters or failed inference are reported without
 writing their results, while other files can complete. A nonzero exit code means
 the batch is incomplete. Add `--json-summary` to confirm the backend, labels, and
 per-file status on stderr. For MCP opt-in use the [redaction profile](integration_mcp.md).
+
+In the CLI a label scope outside PERSON/ADDRESS still verifies model setup,
+but skips irrelevant inference. The JSON summary includes `eligible_labels`
+(eligible model labels, not a claim that every value was inferred). For a short
+synthetic PHONE-only input, warmed four-thread model processing took 12.47 ms
+median over 20 calls versus 0.08 ms for the same rule-only scope. This measures
+unnecessary inference overhead, not a speedup for requests that need the model.
+The general secondary-detector API still validates all supplied adapter outputs.
 
 `--veil-threads N` is accepted by the CLI and the redaction-only
 MCP profile. It defaults to 4. On the test host, 8 threads reduced median

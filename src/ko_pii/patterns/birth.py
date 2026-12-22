@@ -64,7 +64,7 @@ def _has_non_birth_keyword_before(text: str, start: int, window: int = 15) -> bo
 # 패턴 1: YYYY년 M월 D일 / YYYY년 MM월 DD일
 _PATTERN_KOREAN = re.compile(
     r"(?<![0-9])"
-    r"(\d{4}|\d{2})"
+    r"(\d{4}|\d{1,2})"
     r"\s*년\s*"
     r"(\d{1,2})"
     r"\s*월\s*"
@@ -205,6 +205,10 @@ def detect(text: str) -> Iterator[DetectionResult]:
         # context anchor 완화: 키워드 없어도 (a) "년생" marker (b) 풀네임 인접 OK
         has_marker = _has_birth_marker_after(text, m.end())
         birth_phrase = _BIRTH_PHRASE_AFTER.match(text, m.end()) is not None
+        # A one-digit year can be a duration or a shortened calendar year.
+        # Require explicit birth context rather than a nearby possible name.
+        if len(m.group(1)) == 1 and kw is None and not birth_phrase and not has_marker:
+            continue
         if (kw is None and not has_marker and not birth_phrase
                 and not _has_person_context_nearby(text, m.start(), m.end())):
             continue  # 단순 날짜 (회의·작성일 등) — 거부

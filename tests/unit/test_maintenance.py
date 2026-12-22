@@ -176,6 +176,11 @@ def test_research_corpus_is_rejected_in_source_archive():
         "examples/quickstart.py", "examples/policy.json", "examples/input.txt",
         "examples/request.json", "scripts/check_examples.py", "scripts/release_bundle.py",
         ".github/workflows/checks.yml", "tests/contracts/fixtures/1.22.0.json",
+        "tests/contracts/fixtures/interop_cases.json", "demo/browser/engine.py",
+        "demo/browser/index.html", "demo/browser/worker.js", "demo/browser/app.js",
+        "demo/browser/style.css", "demo/browser/THIRD_PARTY.md",
+        "scripts/build_browser_demo.py", "scripts/check_browser_demo.cjs",
+        "scripts/compare_typescript.py", "scripts/typescript_probe.mjs",
     ]
     names = ["ko_pii-1.22.1/" + name for name in names]
     check(names)

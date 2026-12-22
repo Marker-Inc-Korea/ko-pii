@@ -225,9 +225,11 @@ with gr.Blocks(title="ko-pii 실시간 PII 비교 데모") as demo:
     gr.Markdown(
         "# ko-pii 실시간 PII 비교 데모\n"
         "한국어 문서의 개인정보를 검출하고 비교합니다. "
-        "[GitHub](https://github.com/modak000/ko-pii) · "
+        "[GitHub](https://github.com/Marker-Inc-Korea/ko-pii) · "
         "[PyPI](https://pypi.org/project/ko-pii/)\n\n"
-        "> ML 없이 룰+체크섬+사전만으로 동작하는 ko-pii와 "
+        "> 이 앱은 로컬 비교용입니다. 공개 서버에 실제 개인정보를 입력하지 마세요. "
+        "선택 모델은 별도 다운로드가 필요할 수 있습니다. "
+        "ML 없이 룰+체크섬+사전만으로 동작하는 ko-pii와 "
         "openai/privacy-filter(660M ML), Microsoft Presidio를 나란히 비교합니다."
     )
 
@@ -277,4 +279,4 @@ with gr.Blocks(title="ko-pii 실시간 PII 비교 데모") as demo:
 
 
 if __name__ == "__main__":
-    demo.launch(server_name="0.0.0.0", server_port=7860, share=False)
+    demo.launch(server_name="127.0.0.1", server_port=7860, share=False)

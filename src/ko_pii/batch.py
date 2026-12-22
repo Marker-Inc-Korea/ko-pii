@@ -207,15 +207,19 @@ def _process_single(
                 "veil_input_too_large", f"Veil supports up to {veil.max_text_chars:,} characters",
                 coverage=document.coverage,
             )
+        delegated = None
+        if veil is not None:
+            from ko_pii.integrations.veil_context import eligible_labels
+            delegated = eligible_labels(veil.labels, include, exclude)
         anon = Anonymizer(
             mode=PM(mode),
             strategy=strategy,
             include=include,
             exclude=exclude,
             person_exclusions=person_exclusions,
-            secondary_detector=veil,
-            merge_mode="role_split" if veil is not None else "union",
-            role_split_labels=veil.labels if veil is not None else None,
+            secondary_detector=veil if delegated else None,
+            merge_mode="role_split" if delegated else "union",
+            role_split_labels=delegated or None,
         )
         result = anon.process(document.text)
 
@@ -354,7 +358,7 @@ def process_paths(
 
     veil = None
     if veil_model is not None:
-        from ko_pii.integrations.veil_context import VeilContextAdapter
+        from ko_pii.integrations.veil_context import VeilContextAdapter, eligible_labels
 
         try:
             veil = VeilContextAdapter(veil_model, threads=veil_threads)
@@ -366,6 +370,7 @@ def process_paths(
         summary.context_detector = {
             "name": veil.name, "labels": sorted(veil.labels),
             "model_revision": veil.model_revision, "threads": veil.threads,
+            "eligible_labels": sorted(eligible_labels(veil.labels, include_values, exclude_values)),
         }
 
     if workers <= 1:

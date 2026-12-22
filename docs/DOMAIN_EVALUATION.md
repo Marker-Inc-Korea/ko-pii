@@ -91,6 +91,13 @@ python scripts/evaluate_external.py --cache ./evaluation-cache --rank-start 5000
 검사하는 조건의 CPU 시간은 약 1.35ms로 거의 같았습니다. 이 시간은 로컬 룰
 처리 기준이며 Veil 추론이나 파일 추출을 포함하지 않습니다.
 
+추가 검증에서는 이전 실험과 겹치지 않는 순위 10000~10499 및 12000~12499를
+사용했습니다. 계좌 조사와 명시적 짧은 생년월일 표기 수정으로 총 4개 항목이 추가로
+완전 치환되었고, 새 미치환이나 추가 오탐은 관찰되지 않았습니다. 광범위한 금융 역할명
+추가는 오탐이 늘어 제외하고, 명시적인 필드 구분자가 있는 경우에만 이름 필드를 보강했습니다.
+금융 전용 [Kiii²](https://huggingface.co/datasets/nmixx-fin/kiii-kiii)는 CC BY-NC
+평가 자료이므로 별도 허락 없이 상업적 개발 데이터에 포함하거나 재배포하지 않습니다.
+
 ## 조건별 집계와 출처 고정
 
 1.22부터 각 JSONL 문서에 `"metadata":{"domain":"form","variant":"fullwidth"}`를

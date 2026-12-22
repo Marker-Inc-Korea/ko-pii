@@ -10,6 +10,9 @@ from ko_pii.dictionaries.table_headers import ENGLISH_SUBJECTS, KOREAN_SUBJECTS
 
 
 PERSON_NAME_LABELS = frozenset({"성명", "성함"})
+# These roles frequently occur as ordinary prose nouns, so only explicit
+# field separators grant name evidence.
+_FINANCIAL_NAME_FIELDS = frozenset({"예금주", "명의자", "피보험자", "보험계약자", "운전자"})
 _LINE_BREAK_CHARS = "\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 _GAP = "[" + re.escape(" \t" + _LINE_BREAK_CHARS) + "]"
 _OPENING_QUOTES = "\"'\u201c\u2018\u300c\u300e"
@@ -24,19 +27,23 @@ def _labels_pattern(labels: frozenset[str]) -> str:
     )
 
 
-def _label_prefix(labels: frozenset[str]) -> str:
+def _label_prefix(labels: frozenset[str], *, explicit: bool = False) -> str:
+    gap = r"[ \t]*[:：=|]" + _GAP + r"*" if explicit else (
+        r"(?:[ \t]*[:：=|]" + _GAP + r"*|" + _GAP + r"+)"
+    )
     return (
         r"(?<!\w)"
         r"(?:(?P<square>\[)|(?P<corner>【)|(?P<bold>\*\*)|(?P<strong>__)|(?P<code>`))?"
         r"(?P<label>(?:" + _labels_pattern(labels) + r"))"
         r"(?:[ \t]*\((?:한글|국문|실명|영문|영어|한자)\))?"
         r"(?(square)\])(?(corner)】)(?(bold)\*\*)(?(strong)__)(?(code)`)"
-        r"(?:[ \t]*[:：=|]" + _GAP + r"*|" + _GAP + r"+)"
+        + gap
     )
 
 
-_LABEL_BEFORE = re.compile(_label_prefix(FIELD_LABELS_NAME)
-                          + r"(?:\*\*|__|`|[" + re.escape(_OPENING_QUOTES) + r"])?\Z")
+_LABEL_SUFFIX = r"(?:\*\*|__|`|[" + re.escape(_OPENING_QUOTES) + r"])?\Z"
+_LABEL_BEFORE = re.compile(_label_prefix(FIELD_LABELS_NAME) + _LABEL_SUFFIX)
+_FINANCIAL_FIELD_BEFORE = re.compile(_label_prefix(_FINANCIAL_NAME_FIELDS, explicit=True) + _LABEL_SUFFIX)
 _STRONG_FIELD = re.compile(_label_prefix(PERSON_NAME_LABELS))
 _VALUE_END = re.compile(r" *\Z| *(?=[" + re.escape(_LINE_BREAK_CHARS + "\t,;|/&().[]{}-·*_`" + _CLOSING_QUOTES) + r"])")
 _ANNOTATION = r" *\([^" + re.escape("()\t" + _LINE_BREAK_CHARS) + r"]{0,32}\)"
@@ -46,13 +53,13 @@ _NEXT_FIELD = re.compile(
     r" +(?P<next_subject>" + _SUBJECT + r")?"
     r"(?:(?P<next_square>\[)|(?P<next_corner>【)|(?P<next_bold>\*\*)|(?P<next_strong>__)|(?P<next_code>`))?"
     r"(?(next_subject)|(?:" + _SUBJECT + r")?)"
-    r"(?:" + _labels_pattern(FIELD_BOUNDARY_LABELS) + r")"
+    r"(?:" + _labels_pattern(FIELD_BOUNDARY_LABELS | _FINANCIAL_NAME_FIELDS) + r")"
     r"(?P<next_annotation>" + _ANNOTATION + r")?"
     r"(?(next_square)\])(?(next_corner)】)(?(next_bold)\*\*)(?(next_strong)__)(?(next_code)`)"
     r"(?(next_annotation)|(?:" + _ANNOTATION + r")?)"
     r"[ \t]*[:：=]", re.IGNORECASE,
 )
-_LABEL_ENDINGS = frozenset(label[-1] for label in FIELD_LABELS_NAME) | {")", "]", "】", "*", "_", "`"}
+_LABEL_ENDINGS = frozenset(label[-1] for label in FIELD_LABELS_NAME | _FINANCIAL_NAME_FIELDS) | {")", "]", "】", "*", "_", "`"}
 _LIST_SEPARATOR = re.compile(
     r"[ \t]*(?:(?:\*\*|__|`|[" + re.escape(_CLOSING_QUOTES) + r"])[ \t]*)?"
     r"[,/&·-][ \t]*(?:(?:\*\*|__|`|[" + re.escape(_OPENING_QUOTES) + r"])[ \t]*)?\Z"
@@ -70,6 +77,8 @@ def name_field_before(text: str, start: int, window: int = 6) -> str | None:
     if not head or head[-1] not in _LABEL_ENDINGS:
         return None
     match = _LABEL_BEFORE.search(text, begin, start)
+    if match is None:
+        match = _FINANCIAL_FIELD_BEFORE.search(text, begin, start)
     if match is None or not _label_boundary(text, match.start()):
         return None
     return match.group("label").replace(" ", "").replace("\t", "")
