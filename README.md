@@ -2,8 +2,11 @@
 
 [English](README.en.md) · [PyPI](https://pypi.org/project/ko-pii/) · [브라우저 데모](https://huggingface.co/spaces/modak000/ko-pii-demo) · [변경 이력](CHANGELOG.md)
 
-한국어 텍스트의 개인정보를 탐지하고 가명화하는 Python 라이브러리입니다.
-코어는 모델 다운로드나 외부 API 없이 규칙·사전·형식 검증으로 동작합니다.
+**Rule-based Korean PII detection and reversible pseudonymization (no ML required).**
+
+한국어 개인정보를 탐지하고 가역적으로 가명화하는 Python 라이브러리입니다.
+기본 탐지 엔진은 규칙·사전·형식 검증으로 동작하며, ML 모델이나 외부 API가 필요하지 않습니다.
+문맥 기반 탐지를 위한 로컬 모델 연동은 선택 기능으로 제공합니다.
 Python 3.10 이상, 코드 MIT 라이선스, 코어 런타임 의존성 없음.
 
 [브라우저 데모](docs/BROWSER_DEMO.md)는 동일한 Python 엔진으로 원문을 서버에 전송하지

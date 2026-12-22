@@ -2,8 +2,10 @@
 
 [한국어](README.md) · [PyPI](https://pypi.org/project/ko-pii/) · [Browser demo](https://huggingface.co/spaces/modak000/ko-pii-demo) · [Changelog](CHANGELOG.md)
 
-Detect and pseudonymize personal information in Korean text.
-The core uses rules, dictionaries and format validation, with no model download or external API.
+**Rule-based Korean PII detection and reversible pseudonymization (no ML required).**
+
+The core uses rules, dictionaries and format validation, with no model downloads
+or external API calls. Local contextual models are optional.
 Python 3.10+, MIT-licensed code, zero core runtime dependencies.
 
 The [browser demo](docs/BROWSER_DEMO.md) runs the same Python engine without

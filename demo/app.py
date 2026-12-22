@@ -229,7 +229,7 @@ with gr.Blocks(title="ko-pii 실시간 PII 비교 데모") as demo:
         "[PyPI](https://pypi.org/project/ko-pii/)\n\n"
         "> 이 앱은 로컬 비교용입니다. 공개 서버에 실제 개인정보를 입력하지 마세요. "
         "선택 모델은 별도 다운로드가 필요할 수 있습니다. "
-        "ML 없이 룰+체크섬+사전만으로 동작하는 ko-pii와 "
+        "규칙·사전·형식 검증 기반의 ko-pii (no ML required)와 "
         "openai/privacy-filter(660M ML), Microsoft Presidio를 나란히 비교합니다."
     )
 
@@ -250,7 +250,7 @@ with gr.Blocks(title="ko-pii 실시간 PII 비교 데모") as demo:
             btn = gr.Button("검출", variant="primary", size="lg")
 
     with gr.Row():
-        kpii_out = gr.HTML(label="ko-pii (룰 기반)")
+        kpii_out = gr.HTML(label="ko-pii (Rule-based)")
     with gr.Row():
         with gr.Column():
             openai_out = gr.HTML(label="openai/privacy-filter")

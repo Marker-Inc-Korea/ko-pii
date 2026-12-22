@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+## [1.30.1] - 2026-12-22
+
+### Changed
+
+- 패키지 요약과 소개 문구를 정리해 규칙 기반 코어와 선택적 로컬 ML 연동을 명확히 구분했습니다. 탐지 동작의 변경은 없습니다.
+
 ## [1.30.0] - 2026-12-22
 
 ### Added
@@ -1363,7 +1369,8 @@ Phase 9 — 실데이터 평가 + 룰 정제.
 
 전체 Phase 1~11 개발 히스토리는 git log 및 `docs/` 참조.
 
-[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.30.0...HEAD
+[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.30.1...HEAD
+[1.30.1]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.30.0...v1.30.1
 [1.30.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.29.1...v1.30.0
 [1.29.1]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.28.0...v1.29.1
 [1.28.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.27.0...v1.28.0
