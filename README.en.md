@@ -52,6 +52,9 @@ See the [changelog](CHANGELOG.md) for the exact scope of each release.
 
 ## CLI and Reusable Policies
 
+If the console command isn't on PATH, run `python -m ko_pii --help` with the
+interpreter you used to install the package. Both entry points take the same arguments.
+
 The repository includes a [policy](examples/policy.json) for STRICT/redact on EMAIL and PHONE.
 Run these examples from the repository root after installation:
 

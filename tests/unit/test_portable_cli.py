@@ -8,11 +8,22 @@ import zipfile
 import pytest
 
 
-def run_cli(directory, *args, **environment):
+def run_cli(directory, *args, module="ko_pii.cli", **environment):
     env = {**os.environ, "PYTHONUTF8": "1", **environment}
     env.pop("PYTHONPATH", None)
-    return subprocess.run([sys.executable, "-m", "ko_pii.cli", *args], cwd=directory,
+    return subprocess.run([sys.executable, "-m", module, *args], cwd=directory,
                           env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
+
+
+def test_package_entry_point_uses_installed_cli(tmp_path):
+    source = tmp_path / "input.txt"
+    source.write_text("문의: 한글@example.org", encoding="utf-8")
+    args = (str(source), "--strategy", "redact")
+    expected = run_cli(tmp_path, *args)
+    result = run_cli(tmp_path, *args, module="ko_pii")
+    assert result.returncode == expected.returncode == 0
+    assert result.stdout == expected.stdout and result.stdout.strip() == "문의: [이메일]"
+    assert run_cli(tmp_path, "--unknown-option", module="ko_pii").returncode == 2
 
 
 def test_installed_cli_worker_and_private_vault_round_trip(tmp_path):

@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+## [1.31.1] - 2026-12-22
+
+### Added
+
+- 실행 파일을 PATH에서 찾을 수 없는 환경에서 `python -m ko_pii`로 같은 CLI를
+  실행할 수 있습니다. 기존 `ko-pii`와 `python -m ko_pii.cli`도 유지합니다.
+  1.31.0의 탐지·치환 변경 사항을 모두 포함하며 탐지 규칙은 동일합니다.
+
 ## [1.31.0] - 2026-12-22
 
 ### Added
@@ -1386,7 +1394,8 @@ Phase 9 — 실데이터 평가 + 룰 정제.
 
 전체 Phase 1~11 개발 히스토리는 git log 및 `docs/` 참조.
 
-[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.31.0...HEAD
+[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.31.1...HEAD
+[1.31.1]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.31.0...v1.31.1
 [1.31.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.30.1...v1.31.0
 [1.30.1]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.30.0...v1.30.1
 [1.30.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.29.1...v1.30.0

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ko-pii"
-version = "1.31.0"
+version = "1.31.1"
 description = "Rule-based Korean PII detection and reversible pseudonymization (no ML required)"
 readme = "README.md"
 requires-python = ">=3.10"

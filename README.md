@@ -53,6 +53,9 @@ assert result.vault.reveal("<EMAIL_1>") == "demo@example.com"
 
 ## CLI와 같은 정책 재사용
 
+`ko-pii` 명령을 찾지 못하면 설치할 때 쓴 Python에서 `python -m ko_pii --help`를
+실행하세요. 아래 명령의 `ko-pii`도 `python -m ko_pii`로 바꿔 사용할 수 있습니다.
+
 저장소의 [정책 예제](examples/policy.json)는 EMAIL과 PHONE을 STRICT/redact로 처리합니다.
 아래 명령은 저장소 루트에서 실행하며, 입력 예제와 정책을 함께 제공합니다.
 
