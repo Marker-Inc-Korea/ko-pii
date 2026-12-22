@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [1.32.0] - 2026-12-22
+
+### Changed
+
+- 대화의 호칭·자기소개·화자명과 메일의 보낸 사람·받는 사람을 인식합니다. 주소의
+  시·도 약칭과 거주 표현을 함께 처리합니다. [외부 회귀 검사](research/RECHECK_1_32_0.md)
+  결과는 도메인별로 다르며 비정형 주소에는 여전히 미탐이 많습니다.
+- 한글·숫자가 섞인 휴대전화 표기와 명시적 이름 필드를 보강하고, 일반 문장에 나오는
+  업무 용어의 성명 오탐을 줄였습니다. 전송 전 검사에서는 기존의 보수적인 후보를 유지합니다.
+
+### Added
+
+- `mask`, `contains`, `PolicyProfile.preset`, CLI 설치 점검과 미치환 시 출력 보류,
+  배치의 `--no-recursive`를 추가했습니다.
+- 전송 전에 `check_messages`로 값 없이 보류 사유를 확인하고 필요한 경우 미해결 후보를
+  추가 치환할 수 있습니다. 선택형 금융 필드 검사에 카드번호와 CVC 표기를 추가했습니다.
+- 브라우저에서 검사 전용 원문과 미치환·부분 치환 결과를 구분하고, 선택형 Veil 모델을
+  사용하는 MCP에서도 `--veil-protect-rules`를 지원합니다.
+
 ## [1.31.1] - 2026-12-22
 
 ### Added
@@ -1394,7 +1413,8 @@ Phase 9 — 실데이터 평가 + 룰 정제.
 
 전체 Phase 1~11 개발 히스토리는 git log 및 `docs/` 참조.
 
-[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.31.1...HEAD
+[Unreleased]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.32.0...HEAD
+[1.32.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.31.1...v1.32.0
 [1.31.1]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.31.0...v1.31.1
 [1.31.0]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.30.1...v1.31.0
 [1.30.1]: https://github.com/Marker-Inc-Korea/ko-pii/compare/v1.30.0...v1.30.1

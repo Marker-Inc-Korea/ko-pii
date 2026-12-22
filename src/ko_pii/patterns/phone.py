@@ -30,10 +30,14 @@ CATEGORY = "일반개인정보"
 _INTL_PREFIX = r"(?:\(\+82\)|\+82|0082|82)[-.\s]?(?:\(0\)[-.\s]?)?"
 
 _SPOKEN_DIGITS = str.maketrans("공영일이삼사오육칠팔구", "00123456789")
+_MOBILE_PREFIX = re.compile(r"[0공영][1일][016789공영일육칠팔구]")
+_READ_DIGIT = r"[0-9공영일이삼사오육칠팔구]"
+_DECIMAL = re.compile(r"\d")
 _SPOKEN_MOBILE = re.compile(
-    r"(?<![0-9공영일이삼사오육칠팔구])([공영]일[공영일육칠팔구])"
-    r"[- \t]?[공영일이삼사오육칠팔구]{3,4}[- \t]?[공영일이삼사오육칠팔구]{4}"
-    r"(?![0-9공영일이삼사오육칠팔구])"
+    rf"(?<!{_READ_DIGIT})({_MOBILE_PREFIX.pattern})"
+    rf"[-. \t]?{_READ_DIGIT}{{3,4}}[-. \t]?{_READ_DIGIT}{{4}}"
+    # A separate subject particle may follow the final four digits.
+    rf"(?=이?(?!{_READ_DIGIT}))"
 )
 
 _MOBILE = re.compile(
@@ -172,9 +176,13 @@ def detect(text: str) -> Iterator[DetectionResult]:
     # Preserve pattern priority and emission order, not risk-based priority:
     # parenthesized/international forms must own their domestic-looking core.
     candidates: list[DetectionResult] = []
-    if "공일" in text or "영일" in text:
-        candidates.extend(_emit(m, "mobile") for m in _SPOKEN_MOBILE.finditer(text))
-    if not any(ch.isdecimal() for ch in text):
+    if not text.isascii() and _MOBILE_PREFIX.search(text):
+        for match in _SPOKEN_MOBILE.finditer(text):
+            raw = match.group()
+            if raw.isascii() or (raw.endswith("이") and _MOBILE.fullmatch(raw[:-1])):
+                continue
+            candidates.append(_emit(match, "mobile"))
+    if not _DECIMAL.search(text):
         yield from candidates
         return
     for pattern, international in (

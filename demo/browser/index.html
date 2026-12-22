@@ -24,19 +24,20 @@
         <label for="source">원문 <small>Original text</small></label>
         <textarea id="source" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="텍스트를 입력하세요 / Paste text here"></textarea>
         <div class="settings">
-          <label>처리 모드 / Mode <select id="mode"><option value="STRICT">STRICT</option><option value="PARANOID">PARANOID</option><option value="BALANCED">BALANCED</option><option value="AUDIT">AUDIT</option></select></label>
-          <label>치환 / Strategy <select id="strategy"><option value="redact">Redact / 삭제형</option><option value="partial">Partial / 부분 마스킹</option><option value="tokenize">Tokenize / 토큰</option></select></label>
+          <label>처리 모드 / Mode <select id="mode"><option value="STRICT">STRICT · 기본</option><option value="PARANOID">PARANOID · 폭넓게 치환</option><option value="BALANCED">BALANCED · 선별 치환</option><option value="AUDIT">AUDIT · 검사만 / Inspect only</option></select></label>
+          <label>치환 / Strategy <select id="strategy"><option value="redact">Redact / 항목명으로 치환</option><option value="partial">Partial / 부분 마스킹</option><option value="tokenize">Tokenize / 토큰</option></select></label>
         </div>
         <div class="controls"><button id="run" class="primary" disabled>탐지 및 마스킹 / Run</button><button id="clear">초기화 / Clear</button></div>
         <p class="fineprint">회당 최대 32,768자. 토큰은 실행별로 생성되며 복원 Vault는 제공하지 않습니다.</p>
       </article>
       <article class="pane result">
-        <div class="panehead"><span>02 / OUTPUT</span><button id="copy" type="button" disabled>복사 / Copy</button></div>
+        <div class="panehead"><span>02 / OUTPUT</span><button id="copy" type="button" aria-describedby="warning" disabled>복사 / Copy</button></div>
         <label for="output">처리 결과 <small>Processed text</small></label>
         <textarea id="output" readonly spellcheck="false" placeholder="처리 결과가 여기에 표시됩니다."></textarea>
-        <div class="counts" aria-live="polite"><span>탐지 / Found <b id="found">0</b></span><span>치환 / Masked <b id="blocked">0</b></span><span>미치환 / Unmasked <b id="remaining">0</b></span></div>
+        <div class="counts" aria-live="polite"><span>탐지 / Found <b id="found">0</b></span><span>치환 / Masked <b id="blocked">0</b></span><span>탐지 후 유지 / Kept <b id="remaining">0</b></span></div>
         <div id="labels" class="labels" aria-label="Detected categories"></div>
-        <p id="warning" class="fineprint" role="status">탐지되지 않은 개인정보는 남을 수 있습니다. 처리 결과를 검토한 뒤 공유하세요.</p>
+        <p id="warning" class="fineprint" role="status"></p>
+        <label id="review" hidden><input id="reviewed" type="checkbox"> 남은 내용을 확인했습니다 / I reviewed the output</label>
         <details><summary>탐지 위치 / Source spans</summary><ol id="spans"></ol></details>
       </article>
     </section>

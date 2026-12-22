@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 
+SHORT_DONGS = frozenset({"우동", "중동", "좌동", "상동", "하동"})
+RESIDENCE_TAIL = re.compile(r"(?:에(?:서)?[ \t]*(?:살고|살아|살았|사는|거주)|(?:으)?로[ \t]*이사)")
 
 _LONG_PARTICLE = r"(?:으로부터|에서부터|으로|에서|부터|까지)"
 _SHORT_PARTICLE = r"(?:에|로|은|는|이|가|을|를|도|만|의)(?:은|는|도|만|의)?(?=[\W_]|$)"

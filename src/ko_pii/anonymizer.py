@@ -123,7 +123,9 @@ class Anonymizer:
     def process(self, text: str) -> AnonymizationResult:
         return self._process_with_exclusions(text, self.person_exclusions)
 
-    def _process_with_exclusions(self, text: str, exclusions: frozenset[str]) -> AnonymizationResult:
+    def _process_with_exclusions(
+        self, text: str, exclusions: frozenset[str], *, conservative_names: bool = False,
+    ) -> AnonymizationResult:
         # Structured fields supply a per-call union, never mutate shared policy.
         mode, delegated = validate_merge_config(self.merge_mode, self.role_split_labels)
         trace = OverlapTrace(self.trace_limit) if self.trace_limit else None
@@ -139,6 +141,7 @@ class Anonymizer:
             include=self.include,
             exclude=primary_exclude,
             person_exclusions=exclusions,
+            conservative_names=conservative_names,
         )
         # Optional secondary detector (ML 어댑터 등) 가 있으면 결과 병합
         if self.secondary_detector is not None:

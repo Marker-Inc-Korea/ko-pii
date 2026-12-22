@@ -84,6 +84,7 @@ def _run_detectors(
     active_labels: frozenset[str] | None = None,
     include_person: bool = True,
     include_email: bool = True,
+    conservative_names: bool = False,
 ) -> list[DetectionResult]:
     raw: list[DetectionResult] = []
     has_digit = _DECIMAL.search(text) is not None
@@ -96,7 +97,7 @@ def _run_detectors(
                 continue
         if fn is person.detect:
             if include_person:
-                raw.extend(person.detect(text, exclusions=person_exclusions))
+                raw.extend(person.detect(text, exclusions=person_exclusions, conservative=conservative_names))
         elif fn is email.detect and not include_email:
             continue
         else:
@@ -147,6 +148,7 @@ def _detect_candidates(
     *,
     normalize: bool = True,
     person_exclusions: Optional[Iterable[str]] = None,
+    conservative_names: bool = False,
 ) -> list[DetectionResult]:
     """Collect source-bound candidates without discarding policy/merge evidence."""
     if not isinstance(text, str):
@@ -170,6 +172,7 @@ def _detect_candidates(
     separate_email = line_controls and (active_labels is None or "EMAIL" in active_labels)
     separate_person = line_controls and (active_labels is None or "PERSON" in active_labels)
     raw = _run_detectors(text, normalized_exclusions, active_labels=active_labels,
+                         conservative_names=conservative_names,
                          include_email=not separate_email)
 
     if offset_map is not None:
@@ -210,7 +213,8 @@ def _detect_candidates(
         # Numeric anti-evasion removes these controls and can fuse a name with
         # the next field label. Add a line-aware PERSON view without dropping
         # existing protection for controls inserted inside names or identifiers.
-        person_results = list(person.detect(line_text, exclusions=normalized_exclusions))
+        person_results = list(person.detect(line_text, exclusions=normalized_exclusions,
+                                            conservative=conservative_names))
         raw.extend(remap_to_source(person_results, line_offsets, source))
 
     if offset_map is not None and (inc is None or "PASSPORT" in inc) and "PASSPORT" not in (exc or ()):

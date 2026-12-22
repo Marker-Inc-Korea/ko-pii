@@ -76,7 +76,7 @@ _VAULTS: dict[str, "ReversibleVault"] = {}
 _REDACT_MAX_CHARS = 32_768
 
 
-def _configuration(profile: str, veil: VeilContextAdapter | None) -> dict[str, Any]:
+def _configuration(profile: str, veil: VeilContextAdapter | None, protect_rules: bool = False) -> dict[str, Any]:
     from ko_pii import __version__
 
     return {
@@ -85,6 +85,7 @@ def _configuration(profile: str, veil: VeilContextAdapter | None) -> dict[str, A
         "detector": "veil+rules" if veil is not None else "rules",
         "model_revision": veil.model_revision if veil is not None else None,
         "model_threads": veil.threads if veil is not None else None,
+        **({"merge_mode": "protected_split" if protect_rules else "role_split"} if veil is not None else {}),
         "transport": "stdio",
         "max_text_chars": _REDACT_MAX_CHARS if profile == "redact" else None,
         "vault_enabled": profile == "legacy",
@@ -103,6 +104,7 @@ class _ToolNameLogFilter(logging.Filter):
 
 def _register_tools(
     server: Any = None, *, profile: str = "legacy", veil: VeilContextAdapter | None = None,
+    protect_rules: bool = False,
 ) -> Any:
     def make_tools() -> list[Any]:
         if profile == "redact":
@@ -219,14 +221,14 @@ def _register_tools(
 
         if name == "status":
             return [types.TextContent(
-                type="text", text=json.dumps(_configuration(profile, veil)),
+                type="text", text=json.dumps(_configuration(profile, veil, protect_rules)),
             )]
 
         if name == "redact_text":
             anon = Anonymizer(
                 mode=ProcessingMode.PARANOID, strategy="redact",
                 secondary_detector=veil,
-                merge_mode="role_split" if veil is not None else "union",
+                merge_mode=("protected_split" if protect_rules else "role_split") if veil is not None else "union",
                 role_split_labels=veil.labels if veil is not None else None,
             )
             result = anon.process(arguments["text"])
@@ -368,13 +370,16 @@ def _register_tools(
     return constructor("ko-pii", on_list_tools=on_list_tools, on_call_tool=on_call_tool)
 
 
-def build_server(*, profile: str = "legacy", veil: VeilContextAdapter | None = None) -> Any:
+def build_server(
+    *, profile: str = "legacy", veil: VeilContextAdapter | None = None, protect_rules: bool = False,
+) -> Any:
     _ensure_mcp()
     if profile not in {"legacy", "redact"} or (veil is not None and profile != "redact"):
         raise ValueError("Veil requires the redact profile")
-    if callable(getattr(Server, "call_tool", None)):
-        return _register_tools(Server("ko-pii"), profile=profile, veil=veil)
-    return _register_tools(profile=profile, veil=veil)
+    if protect_rules and veil is None:
+        raise ValueError("protect_rules requires Veil")
+    server = Server("ko-pii") if callable(getattr(Server, "call_tool", None)) else None
+    return _register_tools(server, profile=profile, veil=veil, protect_rules=protect_rules)
 
 
 async def _run(server: Any) -> None:
@@ -401,9 +406,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="Pinned local Veil model directory (requires --profile redact).")
     parser.add_argument("--veil-threads", type=int, metavar="N",
                         help="Veil CPU threads, 1-32 (default with --veil-model: 4).")
+    parser.add_argument("--veil-protect-rules", action="store_true",
+                        help="Preserve rule-based blocks even when Veil returns shorter spans.")
     parser.add_argument("--check", action="store_true",
                         help="Validate setup, print JSON capabilities, and exit without starting stdio.")
     args = parser.parse_args(argv)
+    if args.veil_protect_rules and not args.veil_model:
+        parser.error("--veil-protect-rules requires --veil-model")
     if args.veil_threads is not None and (not args.veil_model or not 1 <= args.veil_threads <= 32):
         parser.error("--veil-threads requires --veil-model and an integer between 1 and 32")
     if args.veil_model is not None and (not args.veil_model or args.profile != "redact"):
@@ -424,9 +433,9 @@ def main(argv: list[str] | None = None) -> int:
             print("ko-pii-mcp-server: Veil setup failed; check ko-pii[veil] and the pinned model files.",
                   file=sys.stderr)
             return 1
-    server = build_server(profile=args.profile, veil=veil)
+    server = build_server(profile=args.profile, veil=veil, protect_rules=args.veil_protect_rules)
     if args.check:
-        print(json.dumps(_configuration(args.profile, veil)))
+        print(json.dumps(_configuration(args.profile, veil, args.veil_protect_rules)))
         return 0
     asyncio.run(_run(server))
     return 0

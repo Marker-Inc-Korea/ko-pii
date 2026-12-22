@@ -51,6 +51,9 @@ def _mask_phone(text: str) -> str:
         1588-1234       → 1588-****
         0504-1234-5678  → 0504-****-5678 (안심번호)
     """
+    # Removing spoken digits would shift the groups and expose middle digits.
+    if re.search("[공영일이삼사오육칠팔구]", text):
+        return MASK * len(text)
     digits = re.sub(r"\D", "", text)
     if len(digits) < 7:
         return MASK * len(text)

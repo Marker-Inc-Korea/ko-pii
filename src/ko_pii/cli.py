@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from ko_pii import __version__
 from ko_pii.anonymizer import Anonymizer
-from ko_pii.core.modes import ProcessingMode
+from ko_pii.core.modes import Action, ProcessingMode
+from ko_pii.profile import PRESETS, PolicyProfile
 from ko_pii.reporting.certificate import generate_certificate
 from ko_pii.reporting.summary import format_summary_text
 from ko_pii.vault.reversible import ReversibleVault
@@ -34,7 +35,17 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="ko-pii",
         description="Rule-based PII detection and reversible pseudonymization "
                     "for Korean public-sector documents.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Examples / 사용 예시:\n"
+               "  ko-pii --doctor                             설치 점검\n"
+               "  ko-pii - --preset redact                    표준 입력에서 탐지한 차단 대상 치환\n"
+               "  ko-pii notes.txt --preset contact           전화·팩스·이메일만 검사\n"
+               "  ko-pii input.json --format json --preset redact --fail-on-unresolved\n"
+               "Token recovery requires a saved Vault. JSON keys and undetected text are not screened for release.",
     )
+    p.add_argument("--doctor", action="store_true", help="Run a local synthetic smoke test and exit.")
+    p.add_argument("--fail-on-unresolved", action="store_true",
+                   help="Withhold single-input output and exit 3 on REVIEW or ALLOW detections.")
     p.add_argument("input", nargs="?",
                    help="Input file path (or '-' for stdin).")
     p.add_argument(
@@ -43,7 +54,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Print the 33 PII category labels (include/exclude keys) and exit.",
     )
     p.add_argument(
-        "-m", "--mode",
+        "-m", "--mode", type=str.upper,
         choices=[m.value for m in ProcessingMode],
         default=None,
         help="Processing mode (default: STRICT).",
@@ -80,7 +91,10 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--format", choices=["text", "json", "jsonl"], default="text",
                    help="Input/output format; JSON modes preserve keys and process values.")
-    p.add_argument("--policy", help="Local versioned PolicyProfile JSON; cannot be combined with policy flags.")
+    profiles = p.add_mutually_exclusive_group()
+    profiles.add_argument("--policy", help="Local versioned PolicyProfile JSON; cannot be combined with policy flags.")
+    profiles.add_argument("--preset", choices=tuple(PRESETS),
+                          help="STRICT redaction: all labels, contact only, or personal/financial IDs only.")
     p.add_argument("--strategy-for", action="append", default=[], metavar="LABEL=STRATEGY",
                    help="Override a label's transformation (repeatable, single-file mode).")
     p.add_argument("--field-label", action="append", default=[], metavar="POINTER=LABEL",
@@ -114,7 +128,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default="anon",
     )
     p.add_argument(
-        "--recursive", action="store_true", default=True,
+        "--recursive", action=argparse.BooleanOptionalAction, default=True,
         help="Recurse into subdirectories in --batch mode (default: True).",
     )
     p.add_argument(
@@ -522,6 +536,7 @@ def _run_single(
             )
 
         explanation = None
+        unresolved = 0
         if args.format == "text":
             from ko_pii.reporting.explanation import explain
             result = anon.process(text)
@@ -529,6 +544,8 @@ def _run_single(
             active_vault = result.vault
             summary = dict(result.summary)
             detection_count = len(result.detections)
+            if args.fail_on_unresolved:
+                unresolved = sum(item.action != Action.BLOCK for item in result.detections)
             if args.explain:
                 explanation = explain(result, include_trace=bool(args.trace_limit))
         else:
@@ -548,6 +565,9 @@ def _run_single(
                                            field_person_exclusions=args._field_person_exclusions)
                 output_text = "".join(json.dumps(doc.data, ensure_ascii=False) + "\n" for doc in documents)
             detection_count = sum(len(f.result.detections) for doc in documents for f in doc.fields)
+            if args.fail_on_unresolved:
+                unresolved = sum(item.action != Action.BLOCK for doc in documents
+                                 for field in doc.fields for item in field.result.detections)
             active_vault = anon.vault if ({anon.strategy, *anon.strategies.values()}
                                           & {"tokenize", "hashed", "fpe"}) else None
             summary = {"format": args.format, "documents": len(documents), "total": detection_count,
@@ -571,7 +591,7 @@ def _run_single(
                 audit.record_anonymize(
                     count=detection_count,
                     mode=args.mode,
-                    status="prepared",
+                    status="withheld" if unresolved else "prepared",
                     context=args.input,
                 )
             except Exception:
@@ -590,6 +610,14 @@ def _run_single(
     # cannot be committed atomically with a JSONL audit file.
     args._stage = "audit_finalize"
     _close_audit(args, audit)
+
+    if unresolved:
+        if args.json_summary:
+            _write_json_summary(args, {"status": "withheld", "unresolved": unresolved,
+                                       "vault_saved": False, "output_state": "not_written"})
+        else:
+            print(f"ko-pii: {unresolved} unresolved detection(s); output withheld.", file=sys.stderr)
+        return 3
 
     if args.vault and active_vault is not None:
         args._stage = "vault_save"
@@ -648,11 +676,32 @@ def _report_failure(args: argparse.Namespace, exc: Exception, *, code: str | Non
     return 2 if stage == "configuration" else 1
 
 
+def _doctor() -> int:
+    """Never read user input, load a model, or include paths in diagnostics."""
+    from importlib.util import find_spec
+
+    try:
+        result = PolicyProfile.preset("redact").process("010-1234-5678 test@example.org")
+        passed = result.text == "[전화번호] [이메일]"
+    except Exception:
+        passed = False
+    print(json.dumps({
+        "version": __version__, "core": "ok" if passed else "failed",
+        "modules_found": {name: find_spec(name) is not None
+                          for name in ("cryptography", "mcp", "olefile", "onnxruntime", "pdfplumber")},
+    }))
+    return 0 if passed else 1
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     setattr(args, "_json_warnings", [])
 
+    if args.doctor:
+        if len(sys.argv[1:] if argv is None else argv) != 1:
+            parser.error("--doctor must be used alone")
+        return _doctor()
     if args.labels:
         from ko_pii.labels import format_labels_table
         print(format_labels_table())
@@ -660,13 +709,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.input is None:
         parser.error("input is required (or use --labels to list categories)")
 
+    if args.batch and args.fail_on_unresolved:
+        parser.error("--fail-on-unresolved requires single-file mode")
+    has_profile = args.policy is not None or args.preset is not None
     if args.veil_protect_rules and not args.veil_model:
         parser.error("--veil-protect-rules requires --veil-model")
     if args.veil_threads is not None and (not args.veil_model or not 1 <= args.veil_threads <= 32):
         parser.error("--veil-threads requires --veil-model and an integer between 1 and 32")
     if args.veil_model is not None:
-        if not args.veil_model or args.policy is not None:
-            parser.error("--veil-model requires a local directory and cannot be combined with --policy")
+        if not args.veil_model or has_profile:
+            parser.error("--veil-model requires a local directory and cannot be combined with --policy or --preset")
         if args.batch and args.workers != 1:
             parser.error("--veil-model requires --workers 1 in batch mode")
         if args.with_privacy_filter or args.privacy_filter_device is not None or args.merge_mode is not None:
@@ -674,14 +726,14 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     args._veil_detector = None
     args._profile = None
-    if args.policy is not None:
-        if args.batch or args.policy == "-":
-            parser.error("--policy requires a local settings file in single-file mode")
+    if has_profile:
+        if args.batch or args.policy in ("-", ""):
+            parser.error("--policy requires a local settings file; --policy and --preset require single-file mode")
         if (any(getattr(args, name) is not None for name in (
                 "mode", "strategy", "include", "exclude", "person_exclusions_file",
                 "field_rules", "field_person_exclusions", "merge_mode", "privacy_filter_device"))
                 or args.strategy_for or args.field_label or args.with_privacy_filter):
-            parser.error("--policy cannot be combined with processing-policy or model flags")
+            parser.error("--policy or --preset cannot be combined with processing-policy or model flags")
     args.mode = args.mode if args.mode is not None else ProcessingMode.STRICT.value
     args.strategy = args.strategy if args.strategy is not None else "tokenize"
     args.merge_mode = args.merge_mode if args.merge_mode is not None else "union"
@@ -743,11 +795,13 @@ def main(argv: Optional[list[str]] = None) -> int:
             from ko_pii.field_rules import rules_from_json
             from ko_pii.structured import loads_json
             args._field_rules = rules_from_json(loads_json(_read_structured_input(args.field_rules, args._read_policy)))
-        if args.policy:
-            from ko_pii.profile import PolicyProfile
-            args._profile = PolicyProfile.from_json(_read_structured_input(
-                args.policy, FileReadPolicy(max_file_bytes=400_000, max_text_chars=100_000),
-            ))
+        if has_profile:
+            if args.preset is not None:
+                args._profile = PolicyProfile.preset(args.preset)
+            else:
+                args._profile = PolicyProfile.from_json(_read_structured_input(
+                    args.policy, FileReadPolicy(max_file_bytes=400_000, max_text_chars=100_000),
+                ))
             if args.format == "text" and args._profile.structured:
                 raise ValueError("profile field settings require --format json or jsonl")
             settings = args._profile.settings

@@ -16,7 +16,7 @@ import re
 from bisect import bisect_left
 from typing import Any, Iterable, Iterator
 
-from ko_pii.context.address_units import has_unit_tail
+from ko_pii.context.address_units import RESIDENCE_TAIL, SHORT_DONGS, has_unit_tail
 from ko_pii.context.literal_name_fields import literal_name_fields, literal_name_mentions
 from ko_pii.context.context_rules import NameCandidate, _agency_sentence_boundaries, score_candidate
 from ko_pii.context.name_dictionary import NameDictionary
@@ -24,7 +24,7 @@ from ko_pii.context.name_fields import (
     PERSON_NAME_LABELS, bounded_name_value_end, name_field_before, name_list_separator, name_role_before,
 )
 from ko_pii.context.name_origin import classify_name_origin
-from ko_pii.context.name_syllables import name_shape_bonus
+from ko_pii.context.name_syllables import name_likelihood, name_shape_bonus
 from ko_pii.context.particles import strip_trailing_particle
 from ko_pii.core.types import DetectionResult, RiskLevel
 from ko_pii.core.unicode_norm import normalize_unicode
@@ -59,7 +59,34 @@ _NON_PERSON_COMPOUNDS = frozenset({
     "문자열", "상호명", "분류값", "목적지", "아이핀", "문단", "충돌", "전후",
     "서류상", "정책상", "정산액", "내부망", "목록", "소송", "부본", "마감일", "시작일",
 })
+_BUSINESS_TERMS = frozenset({
+    "안내사항", "원결제", "원기록", "재처리", "방화벽", "필드", "매입사", "택배사",
+    "호스트", "분류기", "재접속", "인증창", "수신값", "신원값", "변경안",
+})
+_BUSINESS_ROLES = frozenset({"승인자", "여행자", "인수자", "소지자", "예약자", "국적자"})
+_PROSE_VERBS = frozenset({"제공받은", "제공받는", "연결하는", "분류하는", "수신하는"})
+_DRAFT_AFTER = re.compile(r"[ \t]+(?:작성|검토|수정|공유|보내|만들|정리|준비|전달)")
+_NAME_CONFLICT_AFTER = re.compile(r"[ \t]+(?:없|있|여부|검사|방지)")
 _TRAINING_CONTEXT_AFTER = re.compile(r"[ \t]+(?:이수증|종료[ \t]+후)")
+_HONORIFIC = re.compile(
+    r"(?<![\w@])([가-힣]{3,4})[ \t]{0,3}님"
+    r"(?:께서는|께서|께|에게|한테|으로|과|의|을|은|이|도|만)?(?!\w)"
+)
+_MAIL_NAME = re.compile(
+    r"(?<!\w)(?:보낸|보내는|받는)[ \t]*사람[ \t]*[:：=][ \t]*[\"'<]?"
+    r"([가-힣]{2,4})(?!\w)"
+)
+_INTRO_NAME = re.compile(
+    r"(?<!\w)(?:저는|나는|제[ \t]*이름은|[가-힣]{1,8}[ \t]+사람은)[ \t]+"
+    r"([가-힣]{3,4})(?:입니다|이라고[ \t]*합니다|이에요|예요)(?!\w)"
+)
+_SPEAKER = re.compile(r"^[ \t]*([가-힣]{3,4})[ \t]*[:：][ \t]+(?=\S)", re.MULTILINE)
+_ROLE_WORDS = frozenset({
+    "관계자", "관리자", "사용자", "운영자", "작성자", "수신인", "발신인", "대리인", "담당자",
+    "상담원", "상담사", "신청인", "신청자", "구독자", "지원자", "이용자", "보호자", "고객명",
+    "선생님", "교수님", "어머니", "아버지", "대표자", "임직원", "가입자", "페이지", "개발자",
+    "학생회", "직장인", "한국인", "외국인", "대학생", "회사원", "소비자", "장애인", "직원분",
+})
 
 
 def _is_address_unit_context(text: str, start: int, name: str) -> bool:
@@ -70,6 +97,10 @@ def _is_address_unit_context(text: str, start: int, name: str) -> bool:
     if name in {"지하", "지상"}:
         match = _FLOOR_AFTER.match(text, start + len(name))
     elif len(name) == 2 and name.endswith("동"):
+        if name in SHORT_DONGS and RESIDENCE_TAIL.match(text, start + len(name)):
+            before = text[max(0, start - 16):start].split()
+            if before and is_district(before[-1]):
+                return True
         match = _ROOM_AFTER.match(text, start + len(name))
     else:
         return False
@@ -211,7 +242,10 @@ _EMBEDDED_TITLE_SUFFIXES: tuple[str, ...] = (
     "선수", "감독", "코치",
     "기자", "PD", "작가",
 )
-_ORDERED_TITLE_SUFFIXES = tuple(sorted(_EMBEDDED_TITLE_SUFFIXES, key=len, reverse=True))
+_TITLE_SUFFIXES = {
+    end: tuple(sorted((s for s in _EMBEDDED_TITLE_SUFFIXES if s[-1] == end), key=len, reverse=True))
+    for end in {s[-1] for s in _EMBEDDED_TITLE_SUFFIXES}
+}
 
 
 def _split_embedded_title(stem: str) -> tuple[str, str | None]:
@@ -219,7 +253,7 @@ def _split_embedded_title(stem: str) -> tuple[str, str | None]:
 
     조건: stem 끝이 직책으로 끝나야 하고, 앞부분이 1~3자 한글이어야 한다.
     """
-    for suf in _ORDERED_TITLE_SUFFIXES:
+    for suf in _TITLE_SUFFIXES.get(stem[-1:], ()):
         if stem.endswith(suf) and len(stem) > len(suf):
             front = stem[: -len(suf)]
             if 1 <= len(front) <= 3 and all("가" <= c <= "힣" for c in front):
@@ -391,6 +425,41 @@ def _reject_labeled_value(value: str, label: str, exclusions: frozenset[str]) ->
     )
 
 
+def _context_names(text: str, exclusions: frozenset[str]) -> Iterator[tuple[NameCandidate, str]]:
+    """Keep honorifics and mail delimiters out of the source span."""
+    def candidate(m: re.Match[str], *, explicit: bool = False) -> NameCandidate | None:
+        name = m[1]
+        if (name in _ROLE_WORDS or name in _BUSINESS_ROLES or name in _BUSINESS_TERMS
+                or name in _NON_PERSON_COMPOUNDS or _reject_labeled_value(name, "이름", exclusions)
+                or is_person_excluded(m[0].strip(), exclusions)):
+            return None
+        surname = surname_prefix_len(name)
+        if not explicit and (not surname or len(name) - surname != 2 or is_title(name[surname:])):
+            return None
+        return NameCandidate(name, m.start(1), m.end(1))
+
+    for present, pattern, source in (
+        ("사람" in text, _MAIL_NAME, "mail_header"),
+        ("님" in text, _HONORIFIC, "honorific"),
+        ("입니다" in text or "요" in text or "이라고" in text, _INTRO_NAME, "introduction"),
+    ):
+        if not present:
+            continue
+        for match in pattern.finditer(text):
+            cand = candidate(match, explicit=pattern is _MAIL_NAME)
+            if cand and (pattern is not _INTRO_NAME or name_likelihood(cand.name) >= 0.5):
+                yield cand, source
+
+    # A single colon commonly labels a form field. Require multiple plausible
+    # speakers on separate lines rather than treating any heading as a name.
+    if "\n" in text and (":" in text or "：" in text):
+        speakers = [c for m in _SPEAKER.finditer(text)
+                    if (c := candidate(m)) and name_likelihood(c.name) >= 0.6]
+        if len({c.name for c in speakers}) >= 2:
+            for c in speakers:
+                yield c, "speaker"
+
+
 def _labeled_name_values(
     text: str, exclusions: frozenset[str],
 ) -> Iterator[tuple[NameCandidate, str]]:
@@ -434,15 +503,13 @@ def _declared_name_values(
 ) -> Iterator[tuple[NameCandidate, str, str | None]]:
     for match in _CANDIDATE.finditer(text):
         raw = match.group(1)
-        if raw in known_names or is_person_excluded(raw, exclusions):
+        value, ending = _split_declaration_ending(raw)
+        if ending is None or raw in known_names or is_person_excluded(raw, exclusions):
             continue
         field_label = name_field_before(text, match.start())
         role_label = name_role_before(text, match.start()) if field_label is None else None
         label = field_label or role_label
         if label is None:
-            continue
-        value, ending = _split_declaration_ending(raw)
-        if ending is None:
             continue
         bounded = bounded_name_value_end(text, match.end())
         # Short bounded role values have the same ambiguity as literal fields.
@@ -464,6 +531,7 @@ def detect(
     text: str,
     *,
     exclusions: Iterable[str] | None = None,
+    conservative: bool = False,
 ) -> Iterator[DetectionResult]:
     """Yield PERSON detections.
 
@@ -479,6 +547,7 @@ def detect(
         text,
         NameDictionary(),
         normalize_exclusions(exclusions),
+        conservative=conservative,
     )
 
 
@@ -486,6 +555,8 @@ def _detect_with_dict(
     text: str,
     name_dict: NameDictionary,
     exclusions: frozenset[str] = frozenset(),
+    *,
+    conservative: bool = False,
 ) -> Iterator[DetectionResult]:
     deterministic_spans = [
         (m.start(), m.end()) for m in _DETERMINISTIC_HINTS.finditer(text)
@@ -554,6 +625,11 @@ def _detect_with_dict(
         if not reserved(candidate.start, candidate.end)
     }
     field_names.update(candidate.name for candidate, _, _ in declarations.values())
+    context_names = {
+        candidate.start: (candidate, source)
+        for candidate, source in _context_names(text, exclusions)
+        if not claimed(candidate.start, candidate.end)
+    }
     for candidate, label in labeled_values.values():
         name_dict.add(candidate.name, 0.9, (candidate.start, candidate.end),
                       _field_evidence(text, candidate, label))
@@ -599,6 +675,8 @@ def _detect_with_dict(
         # 매크로로 이미 잡힌 span 은 중복 emit 방지
         if (m.start(), m.start() + len(raw)) in macro_spans:
             continue
+        if m.start() in context_names:
+            continue
         declaration = declarations.get(m.start())
         if declaration is not None:
             candidate, label, ending = declaration
@@ -623,8 +701,14 @@ def _detect_with_dict(
                 evidence.append(f"pos:particle({particle})")
             emitted.append((cand, particle, 0.9, evidence))
             continue
+        if not 2 <= len(stem) <= 4:
+            continue
         candidate_label = name_field_before(text, m.start())
         label_before = candidate_label is not None
+        if (not conservative and raw == "충돌" and candidate_label == "이름"
+                and text[max(0, m.start() - 12):m.start()].rstrip(" \t").endswith("이름")
+                and _NAME_CONFLICT_AFTER.match(text, m.end())):
+            continue
         if (candidate_label is not None and bounded_name_value_end(text, m.end())
                 and _reject_labeled_value(raw, candidate_label, exclusions)):
             continue
@@ -639,6 +723,14 @@ def _detect_with_dict(
                     or stem in _NON_PERSON_COMPOUNDS
                     or (stem == "연수" and _TRAINING_CONTEXT_AFTER.match(text, m.end()))):
                 continue
+            if not conservative and (
+                    raw in _BUSINESS_TERMS or stem in _BUSINESS_TERMS or raw in _PROSE_VERBS
+                    or (stem in _BUSINESS_ROLES and (
+                        particle is not None or re.match(r"[ \t]*[:：=|]", text[m.end():m.end()+12])
+                    ))
+                    or (stem == "초안" and _DRAFT_AFTER.match(text, m.end()))
+                    or (raw == "가진" and text[max(0, m.start() - 2):m.start()] in {"을 ", "를 "})):
+                continue
             # Reject any token that is a known agency (full or abbreviation),
             # district, province, or street/admin-unit by suffix shape.
             if (is_agency(raw)
@@ -647,9 +739,6 @@ def _detect_with_dict(
                     or _looks_like_admin_unit(raw)
                     or _looks_like_street_name(raw)):
                 continue
-        # Try stripping a trailing particle to get the bare name
-        if len(stem) < 2 or len(stem) > 4:
-            continue
         # Typed room/floor syntax is not a generic name hint. Explicit person
         # fields and names already confirmed in this document take precedence.
         if not label_before and _is_address_unit_context(text, m.start(), stem):
@@ -799,7 +888,10 @@ def _detect_with_dict(
                 continue
         still_pending.append((cand, score_v, ev, particle))
 
-    # 모두 emit
+    # Honorifics and dialogue labels are local evidence. Do not let them
+    # promote unrelated weak candidates elsewhere in the same sentence.
+    for candidate, source in context_names.values():
+        yield _emit(candidate, None, 0.9, [f"pattern:person_{source}"])
     for cand, particle, score_v, ev in literal_values:
         yield _emit(cand, particle, score_v, ev)
     for cand, particle, score_v, ev in emitted + co_boosted:

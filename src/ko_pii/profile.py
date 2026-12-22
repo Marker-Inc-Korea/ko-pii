@@ -21,6 +21,11 @@ from ko_pii.vault.reversible import ReversibleVault
 
 CORE_OPTIONS = {"mode", "strategy", "strategies", "include", "exclude", "person_exclusions"}
 FIELD_OPTIONS = {"field_labels", "field_rules", "field_person_exclusions"}
+PRESETS: dict[str, tuple[str, ...] | None] = {
+    "redact": None,
+    "contact": ("PHONE", "FAX", "EMAIL"),
+    "identifiers": ("RRN", "FRN", "PASSPORT", "DRIVER_LICENSE", "CARD", "ACCOUNT"),
+}
 
 
 def _unwrap(value: Mapping[str, Any] | PolicyProfile) -> Mapping[str, Any]:
@@ -107,6 +112,13 @@ class PolicyProfile:
             raise ValueError("policy profile exceeds size limit")
         object.__setattr__(self, "_json", encoded)
         object.__setattr__(self, "name", _name(name))
+
+    @classmethod
+    def preset(cls, name: str) -> PolicyProfile:
+        """Build a STRICT redaction profile. Narrow presets skip all other labels."""
+        if not isinstance(name, str) or name not in PRESETS:
+            raise ValueError("unknown policy preset")
+        return cls({"mode": "STRICT", "strategy": "redact", "include": PRESETS[name]}, name=name)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> PolicyProfile:

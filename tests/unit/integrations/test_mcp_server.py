@@ -131,7 +131,15 @@ def test_missing_explicit_veil_does_not_silently_fall_back(tmp_path, capsys):
     assert captured.out == ""
 
 
-def test_check_reports_explicit_veil_threads(tmp_path, monkeypatch, capsys):
+def test_protected_split_requires_a_model():
+    from ko_pii.integrations import mcp_server as module
+    with pytest.raises(SystemExit) as error:
+        module.main(["--profile", "redact", "--veil-protect-rules", "--check"])
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize("extra, expected", [([], "role_split"), (["--veil-protect-rules"], "protected_split")])
+def test_check_reports_explicit_veil_threads(tmp_path, monkeypatch, capsys, extra, expected):
     pytest.importorskip("mcp")
     from ko_pii.integrations import mcp_server as module, veil_context
 
@@ -147,9 +155,10 @@ def test_check_reports_explicit_veil_threads(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(veil_context, "VeilContextAdapter", Detector)
     assert module.main(["--profile", "redact", "--veil-model", str(tmp_path),
-                        "--veil-threads", "8", "--check"]) == 0
+                        "--veil-threads", "8", "--check", *extra]) == 0
     caps = json.loads(capsys.readouterr().out)
     assert caps["model_threads"] == 8
+    assert caps["merge_mode"] == expected
     assert caps["model_revision"] == veil_context.MODEL_REVISION
 
 

@@ -1,5 +1,33 @@
 # 재사용 정책과 알려진 값 탐지
 
+## Presets
+
+기본 제공 정책은 모두 STRICT/redact입니다. Python의 `PolicyProfile.preset("contact")`와
+CLI의 `--preset contact`는 같은 설정입니다. 기본 CLI 전략은 여전히 tokenize입니다.
+
+| 이름 | 검사하는 라벨 |
+|---|---|
+| `redact` | 전체 |
+| `contact` | PHONE, FAX, EMAIL |
+| `identifiers` | RRN, FRN, PASSPORT, DRIVER_LICENSE, CARD, ACCOUNT |
+
+선택하지 않은 라벨은 **검사하지 않습니다**. 단일 입력(텍스트, JSON, JSONL)에서
+`--policy` 대신 사용하며 개별 정책·모델 옵션과 혼합하지 않습니다.
+
+```bash
+ko-pii --doctor
+ko-pii input.txt --preset redact --fail-on-unresolved --json-summary -o result.txt
+```
+
+`--doctor`는 합성 예제로 코어 치환을 확인합니다. `modules_found`는 해당 모듈을
+찾을 수 있다는 뜻이지 모든 선택 의존성이나 모델이 작동한다는 뜻은 아닙니다.
+`--fail-on-unresolved`는 단일 입력의 검사 대상에 REVIEW 또는 ALLOW가 하나라도
+있으면 종료 코드 3을 반환합니다. JSONL도 한 줄만 보류되면 전체 출력을 중단합니다.
+새 본문·보고서·설명·Vault를 쓰지 않으며, 기존 출력 파일은 그대로이므로 **종료 코드 0일
+때만** 결과를 읽으세요. 지정한 감사 로그에는 보류 이벤트가 남을 수 있습니다.
+JSON 키, 범위 밖 라벨, 부분 마스킹에 남는 값과 미탐은 이 옵션으로 차단되지 않습니다.
+배치에서 하위 폴더를 제외하려면 `--no-recursive`를 사용하세요.
+
 1.22의 선택 기능입니다. 기존 `Anonymizer` API와 기본 동작은 그대로이며, 새 런타임
 의존성이나 모델 다운로드는 없습니다.
 

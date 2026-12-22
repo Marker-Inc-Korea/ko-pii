@@ -6,11 +6,18 @@ let worker, ready = false, busy = false, request = 0, last = null, timeout;
 function lock(value) {
   busy = value;
   for (const id of controls) $(id).disabled = busy || (id === "run" && !ready);
+  $("strategy").disabled = busy || $("mode").value === "AUDIT";
 }
 function resetResult() {
   last = null;
   $("output").value = "";
   $("copy").disabled = true;
+  $("reviewed").checked = false;
+  $("review").hidden = true;
+  $("warning").textContent = "탐지한 항목만 집계합니다. 놓친 개인정보가 남을 수 있습니다. / Counts exclude missed values.";
+  const audit = $("mode").value === "AUDIT";
+  $("strategy").disabled = busy || audit;
+  $("run").textContent = audit ? "탐지만 실행 / Inspect" : "탐지 및 마스킹 / Run";
   for (const id of ["found", "blocked", "remaining"]) $(id).textContent = "0";
   $("labels").replaceChildren();
   $("spans").replaceChildren();
@@ -53,10 +60,15 @@ function start() {
     const result = data.result;
     last = { version: result.version, mode: $("mode").value, strategy: $("strategy").value };
     $("output").value = result.text;
-    $("copy").disabled = false;
+    const audit = last.mode === "AUDIT";
+    const partial = last.strategy === "partial";
+    const remaining = result.spans.length - (result.actions.BLOCK || 0);
+    const needsReview = remaining > 0 || partial || !result.spans.length;
+    $("review").hidden = audit || !needsReview || !result.text;
+    $("copy").disabled = audit || needsReview || !result.text;
     $("found").textContent = String(result.spans.length);
     $("blocked").textContent = String(result.actions.BLOCK || 0);
-    $("remaining").textContent = String(result.spans.length - (result.actions.BLOCK || 0));
+    $("remaining").textContent = String(remaining);
     for (const [label, count] of Object.entries(result.labels)) {
       const tag = document.createElement("span");
       tag.textContent = label + " " + count;
@@ -67,7 +79,18 @@ function start() {
       li.textContent = span.label + " · " + span.action + " · " + span.start + ":" + span.end;
       $("spans").append(li);
     }
-    $("warning").textContent = "미탐 및 부분 치환된 값이 남을 수 있습니다. 공유 전 검토하세요. / Review before sharing.";
+    const notices = [];
+    if (audit) {
+      notices.push("검사 전용입니다. 결과는 원문과 같아 복사 버튼을 비활성화했습니다. / Inspect only. No masking.");
+    } else if (!result.spans.length) {
+      notices.push("탐지된 항목이 없어 원문이 그대로 표시됩니다. / No matches. Original text shown.");
+    } else {
+      if (remaining) notices.push("원문 유지 / Kept: REVIEW " + (result.actions.REVIEW || 0) +
+        ", ALLOW " + (result.actions.ALLOW || 0) + ".");
+      if (partial) notices.push("부분 마스킹으로 일부 값이 보입니다. / Partial values may be visible.");
+    }
+    notices.push("놓친 개인정보가 남을 수 있습니다. 공유 전 검토하세요. / Review before sharing.");
+    $("warning").textContent = notices.join(" ");
   };
 }
 $("sample").onclick = () => { resetResult(); $("source").value = example; };
@@ -87,7 +110,11 @@ $("run").onclick = () => {
   timeout = setTimeout(() => failed("처리 시간 초과 / Processing timed out"), 45000);
   worker.postMessage({ id: ++request, payload: { text, mode: $("mode").value, strategy: $("strategy").value } });
 };
+$("reviewed").onchange = () => {
+  if (last && !$("review").hidden) $("copy").disabled = !$("reviewed").checked;
+};
 $("copy").onclick = async () => {
+  if (!last || $("copy").disabled) return;
   try { await navigator.clipboard.writeText($("output").value); }
   catch { $("output").focus(); $("output").select(); }
 };

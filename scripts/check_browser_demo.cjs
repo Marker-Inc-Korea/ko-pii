@@ -22,8 +22,37 @@ async function main() {
     await page.locator("#run").click();
     await page.locator("#run:enabled").waitFor({ timeout: 45000 });
     assert.equal(await page.locator("#output").inputValue(), "메일 [이메일]. 전화 [전화번호]");
+    assert(await page.locator("#copy").isEnabled());
     await page.locator("#draft").click();
     assert(!(await page.locator("#feedback").inputValue()).includes("demo@example.com"));
+    async function run(text) {
+      await page.locator("#source").fill(text);
+      await page.locator("#run").click();
+      await page.locator("#run:enabled").waitFor({ timeout: 45000 });
+    }
+    await run("https://example.org");
+    assert.match(await page.locator("#warning").textContent(), /ALLOW 1/);
+    assert(await page.locator("#copy").isDisabled());
+    await page.locator("#reviewed").check();
+    assert(await page.locator("#copy").isEnabled());
+    await page.locator("#mode").selectOption("AUDIT");
+    assert(await page.locator("#copy").isDisabled());
+    assert(await page.locator("#strategy").isDisabled());
+    await run("demo@example.com");
+    assert.equal(await page.locator("#output").inputValue(), "demo@example.com");
+    assert(await page.locator("#copy").isDisabled());
+    assert(await page.locator("#reviewed").isHidden());
+    await page.locator("#mode").selectOption("STRICT");
+    await run("hello");
+    assert.match(await page.locator("#warning").textContent(), /No matches/);
+    assert(await page.locator("#copy").isDisabled());
+    await page.locator("#strategy").selectOption("partial");
+    await run("010-2345-6789");
+    assert(await page.locator("#copy").isDisabled());
+    assert(!(await page.locator("#reviewed").isChecked()));
+    await page.locator("#strategy").selectOption("redact");
+    await run("공일공-1234-오육칠팔");
+    assert.equal(await page.locator("#output").inputValue(), "[전화번호]");
     await page.locator("#source").fill("x".repeat(32769));
     await page.locator("#run").click();
     assert.match(await page.locator("#warning").textContent(), /Input too long/);

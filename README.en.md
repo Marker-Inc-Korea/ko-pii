@@ -39,6 +39,10 @@ Tokenization moves originals into a Vault; it does not destroy them. Code with a
 Vault can restore values. Store it separately from outputs. Authentication and authorization
 belong to the calling application.
 
+`ko_pii.mask(text)` redacts STRICT blocks without a Vault.
+`ko_pii.contains(text)` checks for any candidate, even REVIEW or ALLOW. Both take
+an optional `include=["PHONE", "EMAIL"]`. Skipped labels and missed values can remain.
+
 ## Scope
 
 - 33 labels covering Korean structural identifiers, names, addresses and related fields.
@@ -67,11 +71,17 @@ Use `ko-pii --help` for options. See [profiles](docs/POLICY_PROFILES.md) and
 [structured processing](docs/STRUCTURED_PROCESSING.md) for field-level settings.
 Detailed guides currently contain Korean explanations with executable Python/CLI examples.
 
+Run `ko-pii --doctor` for a local smoke test or
+`ko-pii input.txt --preset redact --fail-on-unresolved` to withhold output
+on detected REVIEW/ALLOW values (exit 3). See [presets and limits](docs/POLICY_PROFILES.md#presets).
+
 ## Before Sending Text to an LLM
 
 Use `ko_pii.forward.prepare_messages()` to redact a batch of plain-text messages
 locally. Unresolved detections and unsupported inputs stop the batch. Explicit
-CVC, card expiry, I-PIN and CI fields are opt-in with `financial_fields=True`.
+card number, CVC, card expiry, I-PIN and CI field checks are opt-in with `financial_fields=True`.
+Use `check_messages()` for value-free reasons by message index. By default, new
+context-only name and address matches require review even after masking.
 Undetected text still passes through. See [examples and limits](docs/PRE_FORWARD.md).
 
 ## Before Deployment

@@ -14,12 +14,12 @@ PARTICLES: tuple[str, ...] = (
     "에", "도", "만", "야", "라", "여",
 )
 
+_BY_END = {end: tuple(p for p in PARTICLES if p[-1] == end) for end in {p[-1] for p in PARTICLES}}
+
 
 def strip_trailing_particle(token: str) -> tuple[str, str | None]:
     """Return ``(stem, particle)`` — particle is None if none stripped."""
-    if not token.endswith(PARTICLES):
-        return token, None
-    for p in PARTICLES:
+    for p in _BY_END.get(token[-1:], ()):
         if token.endswith(p) and len(token) > len(p):
             return token[: -len(p)], p
     return token, None

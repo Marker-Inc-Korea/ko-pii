@@ -78,16 +78,16 @@ class TestAddressBuildingDetail:
     def test_building_suffix_tail(self):
         # 브랜드 접미사(스퀘어/래미안 등)로 끝나면 층 없이도 포함
         assert self._addr("서울 강남구 테헤란로 152 강남파이낸스센터") == [
-            "강남구 테헤란로 152 강남파이낸스센터"
+            "서울 강남구 테헤란로 152 강남파이낸스센터"
         ]
         assert self._addr("서울 강남구 테헤란로 152 래미안 30층") == [
-            "강남구 테헤란로 152 래미안 30층"
+            "서울 강남구 테헤란로 152 래미안 30층"
         ]
 
     def test_unknown_word_not_overextended(self):
         # 접미사도 아니고 뒤에 층도 없으면 확장 안 함
         assert self._addr("서울 강남구 테헤란로 152 본사에서 회의") == [
-            "강남구 테헤란로 152"
+            "서울 강남구 테헤란로 152"
         ]
 
 

@@ -38,6 +38,19 @@ assert result.vault.reveal("<EMAIL_1>") == "demo@example.com"
 `tokenize`는 원문을 없애지 않고 Vault로 옮깁니다. Vault에 접근할 수 있는 코드는
 원문을 복원할 수 있으므로 출력과 분리 보관하세요. 인증·인가는 호출 애플리케이션의 책임입니다.
 
+**간편 API**: 복원이 필요 없으면 `ko_pii.mask(text)`로 STRICT의 BLOCK 항목만
+항목명으로 바꿀 수 있습니다. `ko_pii.contains(text)`는 REVIEW·ALLOW까지 포함한 탐지 여부입니다.
+두 함수 모두 `include=["PHONE", "EMAIL"]`처럼 범위를 좁힐 수 있습니다. 검사하지 않은
+라벨이나 미탐까지 안전하다는 뜻은 아닙니다.
+
+```python
+from ko_pii import contains, mask
+
+text = "김다은님, 배송지: 서울 강남구 테헤란로 152"
+assert contains(text)
+assert mask(text) == "[성명]님, 배송지: [주소]"
+```
+
 ## 무엇을 처리하나
 
 - 주민등록번호·전화번호·이메일·카드 등 구조적 식별자와 한국어 이름·주소 등 33개 라벨.
@@ -67,12 +80,17 @@ ko-pii examples/request.json --format json --policy examples/policy.json --outpu
 명령 사용법은 `ko-pii --help`, 상세한 설정은 [정책 안내](docs/POLICY_PROFILES.md)를
 참고하세요. JSON 처리와 필드 규칙은 [구조화 처리](docs/STRUCTURED_PROCESSING.md)에 있습니다.
 
+`ko-pii --doctor`로 로컬 설치를 점검하고
+`ko-pii input.txt --preset redact --fail-on-unresolved`로 검토할 후보가 남으면
+출력을 보류할 수 있습니다. [내장 정책과 종료 코드](docs/POLICY_PROFILES.md#presets)를 참고하세요.
+
 ## LLM에 보내기 전
 
 `ko_pii.forward.prepare_messages()`로 텍스트 메시지를 로컬에서 먼저 가릴 수 있습니다.
 판단이 보류된 탐지 항목이나 지원하지 않는 입력이 있으면 전체 요청을 중단합니다.
-명시적인 CVC·카드 유효기간·아이핀·CI 필드는 `financial_fields=True`일 때만 추가로
-가립니다. [전송 전 검사 예제와 한계](docs/PRE_FORWARD.md)를 확인하세요. 미탐은 남을 수 있습니다.
+명시적인 카드번호·CVC·카드 유효기간·아이핀·CI 필드는 `financial_fields=True`로 추가 검사합니다.
+`check_messages()`는 원문 없이 메시지별 보류 사유를 알려줍니다.
+[전송 전 검사 예제와 한계](docs/PRE_FORWARD.md)를 확인하세요. 미탐은 남을 수 있습니다.
 
 ## 도입 전에 확인할 것
 

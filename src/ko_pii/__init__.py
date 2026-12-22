@@ -8,6 +8,8 @@ Public API
 - ``DetectionResult`` / ``RiskLevel`` — core data types.
 - ``tokenize`` / ``redact`` / ``hashed`` — substitution primitives.
 """
+from collections.abc import Iterable
+
 from ko_pii.analytics import (
     AttributeClass, CombinedRiskReport,
     classify_attribute, score_combined_risk,
@@ -43,9 +45,22 @@ from ko_pii.structured import StructuredLimits, StructuredResult, anonymize_json
 from ko_pii.field_rules import EACH, FieldRule
 from ko_pii.profile import PolicyProfile
 
-__version__ = "1.31.1"  # pyproject.toml 과 동기화 (tests/unit/test_version.py 가드)
+__version__ = "1.32.0"  # pyproject.toml 과 동기화 (tests/unit/test_version.py 가드)
+
+
+def mask(text: str, *, include: Iterable[str] | None = None) -> str:
+    """Redact STRICT blocks only. REVIEW, ALLOW and undetected text remain."""
+    return Anonymizer(mode=ProcessingMode.STRICT, strategy="redact", include=include).process(text).text
+
+
+def contains(text: str, *, include: Iterable[str] | None = None) -> bool:
+    """Whether any candidate was detected, regardless of its processing action."""
+    return bool(detect_all(text, include=include))
+
 
 __all__ = [
+    "mask",
+    "contains",
     "Anonymizer",
     "PolicyProfile",
     "anonymize_json",
